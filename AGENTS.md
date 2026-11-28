@@ -2189,6 +2189,28 @@ why (the second point below). What the real runs taught:
   the connection to the server belongs to the driver, not to `openvpn.exe`,
   so no table names that program for it. A route around the tunnel to the
   server's address, as the engine's server gets, would not depend on that.
+- **A friend's work network is a private range, and the bypass list sent it
+  around bliss.** Probed on 29 November on the user's machine with the
+  friend's profile (a scratch bliss, no rule into the VPN, nothing sent to
+  the work network): OpenVPN 2.7.7 over DCO, bliss's route added, the
+  server's `route 172.16.0.0 255.240.0.0` filtered, and no DNS server
+  pushed. bliss's own bypass list held `172.16.*`…`172.31.*`, so a browser
+  went to those addresses directly, where no route leads, and a rule «через
+  VPN» for them never saw a connection. While bliss is the proxy, a private
+  range a switched-on VPN rule names is now left out of the list
+  (`sysproxy::apply`'s `through`, `kept_out`; loopback always stays), and
+  the engine writes the settings again when those rules change
+  (`SystemProxy::follow_rules`;
+  `a_vpn_rule_takes_its_range_out_of_the_bypass_list`). A profile with a
+  VPN gets the rule «ovpn маршрут» — 172.16.0.0/12 through the VPN,
+  switched off, above «Локальная сеть» — once (`offer_vpn_rule`,
+  `vpn_rule_offered`, `the_vpn_rule_is_offered_once_and_off`): the user
+  asked for it off, since others use bliss too. The friend's own failure,
+  os error 10051 on a dial through the VPN, did not happen there; the
+  likeliest cause is OpenVPN GUI connected beside bliss with the same
+  certificate, each pushing the other off and the route gone between. A
+  502 now names its target, way and rule, in UTF-8: the friend's browser
+  had shown Windows' Russian text in cp1251.
 - **Not yet:** a login, a one-time code or a key passphrase — such a profile is
   refused in words (`ProfileError`), and a prompt at run time ends the
   connection; IPv6 through the VPN; the VPN's switch in the tray's menu.

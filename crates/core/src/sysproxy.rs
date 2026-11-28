@@ -37,6 +37,7 @@
 //! read, or KDE's `kioslaverc`. A desktop with neither has no system proxy to
 //! set, and says so rather than pretending.
 
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 
@@ -355,17 +356,88 @@ pub fn recover(work_dir: &Path) -> Result<bool, ProxyError> {
     restore(work_dir)
 }
 
+/// The private ranges a rule sends to the work VPN, kept out of the bypass
+/// list while bliss is the proxy (`apply`).
+static THROUGH: Mutex<Vec<(Ipv4Addr, u8)>> = Mutex::new(Vec::new());
+
+/// An IPv4 range as a rule or a bypass entry writes it: `10.0.0.0/8`, a
+/// bare address, or WinINet's `172.16.*`. Anything else — a name, IPv6,
+/// `<local>` — is not one.
+pub fn ipv4_range(text: &str) -> Option<(Ipv4Addr, u8)> {
+    let text = text.trim();
+    if let Some((address, length)) = text.split_once('/') {
+        let length: u8 = length.parse().ok()?;
+        return (length <= 32).then_some((address.parse().ok()?, length));
+    }
+    if let Some(stem) = text.strip_suffix(".*") {
+        let octets: Vec<u8> = stem
+            .split('.')
+            .map(|octet| octet.parse().ok())
+            .collect::<Option<_>>()?;
+        if octets.is_empty() || octets.len() > 3 {
+            return None;
+        }
+        let mut bytes = [0u8; 4];
+        bytes[..octets.len()].copy_from_slice(&octets);
+        return Some((Ipv4Addr::from(bytes), octets.len() as u8 * 8));
+    }
+    Some((text.parse().ok()?, 32))
+}
+
+fn overlap(a: (Ipv4Addr, u8), b: (Ipv4Addr, u8)) -> bool {
+    let length = a.1.min(b.1);
+    let mask = if length == 0 {
+        0
+    } else {
+        u32::MAX << (32 - length)
+    };
+    u32::from(a.0) & mask == u32::from(b.0) & mask
+}
+
+/// The bypass list less what must reach bliss: every private range a rule
+/// sends to the work VPN. The list keeps the local network away from the
+/// proxy, and a work VPN's network is a private range too — a friend's is
+/// 172.16.0.0/12 — so a browser went to it directly, around bliss, where no
+/// route leads (bliss keeps the VPN's routes off the machine), and a rule
+/// «через VPN» for those addresses never saw a connection. Loopback stays
+/// whatever a rule says: without it the proxy would be asked for itself.
+fn kept_out<'a>(
+    entries: impl IntoIterator<Item = &'a str>,
+    through: &[(Ipv4Addr, u8)],
+) -> Vec<&'a str> {
+    entries
+        .into_iter()
+        .filter(|entry| match ipv4_range(entry) {
+            Some(range) if range.0.octets()[0] != 127 => {
+                !through.iter().any(|&wanted| overlap(range, wanted))
+            }
+            _ => true,
+        })
+        .collect()
+}
+
+/// What `apply` was last told to keep out of the bypass list.
+fn through() -> Vec<(Ipv4Addr, u8)> {
+    THROUGH.lock().map(|t| t.clone()).unwrap_or_default()
+}
+
 /// Apply a mode. Returns whether the machine's settings now point at us.
 ///
-/// Does nothing once bliss has left (`leave`).
+/// `through` are the ranges rules send to the work VPN, which the bypass
+/// list then leaves to bliss (`kept_out`). Does nothing once bliss has left
+/// (`leave`).
 pub fn apply(
     mode: ProxyMode,
     work_dir: &Path,
     addr: Option<std::net::SocketAddr>,
+    through: &[(Ipv4Addr, u8)],
 ) -> Result<bool, ProxyError> {
     let left = one_at_a_time();
     if *left {
         return Ok(false);
+    }
+    if let Ok(mut kept) = THROUGH.lock() {
+        *kept = through.to_vec();
     }
     match (mode, addr) {
         (ProxyMode::Unchanged, _) => {
@@ -438,7 +510,8 @@ mod imp {
         addr: std::net::SocketAddr,
         _now: &Settings,
     ) -> Result<Settings, ProxyError> {
-        Ok(settings(1, &proxy_value(addr), BYPASS))
+        let bypass = super::kept_out(BYPASS.split(';'), &super::through()).join(";");
+        Ok(settings(1, &proxy_value(addr), &bypass))
     }
 
     /// One store, so all of it or nothing: `ProxyServer` still bliss's.
@@ -1047,7 +1120,10 @@ mod imp {
         pub fn pointing_at(addr: SocketAddr) -> Settings {
             let host = quoted(&addr.ip().to_string());
             let port = addr.port().to_string();
-            let hosts: Vec<String> = BYPASS.iter().map(|h| quoted(h)).collect();
+            let hosts: Vec<String> = super::super::kept_out(BYPASS, &super::super::through())
+                .iter()
+                .map(|h| quoted(h))
+                .collect();
             let values = [
                 format!("[{}]", hosts.join(", ")),
                 host.clone(),
@@ -1217,7 +1293,7 @@ mod imp {
 
         pub fn pointing_at(addr: SocketAddr) -> Settings {
             let values = [
-                BYPASS.join(","),
+                super::super::kept_out(BYPASS, &super::super::through()).join(","),
                 "false".to_owned(),
                 proxy(addr),
                 proxy(addr),
@@ -1598,6 +1674,7 @@ mod tests {
             ProxyMode::Set,
             &dir,
             Some("127.0.0.1:1".parse().expect("an address")),
+            &[],
         );
         *one_at_a_time() = false;
         let _ = std::fs::remove_file(&file);
@@ -1670,6 +1747,57 @@ mod tests {
         assert_eq!(
             imp::proxy_value(addr),
             "http=127.0.0.1:10809;https=127.0.0.1:10809"
+        );
+    }
+
+    /// A work VPN's private range reaches bliss: a rule sending 172.16.0.0/12
+    /// through the VPN takes 172.16.* … 172.31.* out of the bypass list, and
+    /// nothing else; a rule for everything leaves loopback where it is.
+    #[test]
+    fn a_vpn_rule_takes_its_range_out_of_the_bypass_list() {
+        assert_eq!(
+            ipv4_range("172.16.*"),
+            Some((Ipv4Addr::new(172, 16, 0, 0), 16))
+        );
+        assert_eq!(ipv4_range("10.*"), Some((Ipv4Addr::new(10, 0, 0, 0), 8)));
+        assert_eq!(
+            ipv4_range("192.168.0.0/16"),
+            Some((Ipv4Addr::new(192, 168, 0, 0), 16))
+        );
+        assert_eq!(
+            ipv4_range("10.1.2.3"),
+            Some((Ipv4Addr::new(10, 1, 2, 3), 32))
+        );
+        for none in ["<local>", "localhost", "::1", "10.0.0.0/33", "a.example"] {
+            assert_eq!(ipv4_range(none), None, "{none}");
+        }
+
+        let windows = "localhost;127.*;10.*;172.16.*;172.31.*;192.168.*;<local>";
+        let kept = |through: &[(Ipv4Addr, u8)]| kept_out(windows.split(';'), through).join(";");
+
+        assert_eq!(kept(&[]), windows);
+        let work = [(Ipv4Addr::new(172, 16, 0, 0), 12)];
+        assert_eq!(kept(&work), "localhost;127.*;10.*;192.168.*;<local>");
+        assert_eq!(
+            kept_out(
+                [
+                    "127.0.0.0/8",
+                    "10.0.0.0/8",
+                    "172.16.0.0/12",
+                    "192.168.0.0/16"
+                ],
+                &work
+            ),
+            ["127.0.0.0/8", "10.0.0.0/8", "192.168.0.0/16"]
+        );
+        // One address inside a wider entry takes the entry out.
+        assert_eq!(
+            kept(&[(Ipv4Addr::new(10, 20, 30, 40), 32)]),
+            "localhost;127.*;172.16.*;172.31.*;192.168.*;<local>"
+        );
+        assert_eq!(
+            kept(&[(Ipv4Addr::UNSPECIFIED, 0)]),
+            "localhost;127.*;<local>"
         );
     }
 

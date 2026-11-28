@@ -251,7 +251,59 @@ pub fn add_starting_rules(profile: &mut Profile) -> Result<(), String> {
         return Err("правила уже есть — стартовый набор их не заменяет".to_owned());
     }
     profile.routing.rules = starting_rules();
+    // Beside a work VPN the starting set has its rule too, whether or not it
+    // was offered before: the rules it was offered among are gone.
+    profile.routing.vpn_rule_offered = false;
+    offer_vpn_rule(profile);
     Ok(())
+}
+
+/// The rule a work VPN comes with: the private range a friend's work server
+/// hands out (172.16.0.0/12, read off its `PUSH_REPLY`), through the VPN —
+/// switched off, since not everyone with a VPN has that network behind it.
+pub const VPN_RULE: &str = "ovpn маршрут";
+
+/// Put «ovpn маршрут» into a profile with a work VPN, once: above the first
+/// rule that would decide those addresses otherwise («Локальная сеть» sends
+/// them straight), off. Returns whether the profile changed. A profile that
+/// already has the rule, or had it offered and deleted it, is left alone.
+pub fn offer_vpn_rule(profile: &mut Profile) -> bool {
+    if profile.vpn.is_none() || profile.routing.vpn_rule_offered {
+        return false;
+    }
+    profile.routing.vpn_rule_offered = true;
+    let rules = &mut profile.routing.rules;
+    if !rules
+        .iter()
+        .any(|rule| rule.name.as_deref() == Some(VPN_RULE))
+    {
+        let range = (std::net::Ipv4Addr::new(172, 16, 0, 0), 12);
+        let covers = |rule: &Rule| {
+            rule.ip.iter().any(|ip| {
+                bliss_core::sysproxy::ipv4_range(ip).is_some_and(|(address, length)| {
+                    let shorter = length.min(range.1);
+                    let mask = if shorter == 0 {
+                        0
+                    } else {
+                        u32::MAX << (32 - shorter)
+                    };
+                    u32::from(address) & mask == u32::from(range.0) & mask
+                })
+            })
+        };
+        let at = rules.iter().position(covers).unwrap_or(rules.len());
+        rules.insert(
+            at,
+            Rule {
+                name: Some(VPN_RULE.to_owned()),
+                action: Action::Vpn,
+                ip: vec!["172.16.0.0/12".to_owned()],
+                enabled: false,
+                ..Rule::default()
+            },
+        );
+    }
+    true
 }
 
 /// What a first set of rules should be, for someone who has not made any.
@@ -1556,6 +1608,57 @@ mod tests {
         let before = profile.routing.rules.len();
         assert!(add_starting_rules(&mut profile).is_err());
         assert_eq!(profile.routing.rules.len(), before);
+    }
+
+    /// A profile with a work VPN gets «ovpn маршрут» once, switched off,
+    /// above «Локальная сеть» (which would send the same addresses
+    /// straight); one deleted is not put back, and a profile without a VPN
+    /// gets nothing.
+    #[test]
+    fn the_vpn_rule_is_offered_once_and_off() {
+        let mut plain = Profile::default();
+        add_starting_rules(&mut plain).expect("rules");
+        assert!(!offer_vpn_rule(&mut plain));
+        assert_eq!(plain.routing.rules.len(), 2);
+
+        let mut profile = plain.clone();
+        profile.vpn = Some(bliss_proto::Vpn {
+            name: "work".to_owned(),
+            enabled: true,
+            openvpn: "client\nremote vpn.example 1194\n".to_owned(),
+        });
+        assert!(offer_vpn_rule(&mut profile));
+        let names: Vec<_> = profile
+            .routing
+            .rules
+            .iter()
+            .map(|rule| rule.name.as_deref().unwrap_or(""))
+            .collect();
+        assert_eq!(names, ["Реклама и трекеры", VPN_RULE, "Локальная сеть"]);
+        let rule = &profile.routing.rules[1];
+        assert!(!rule.enabled, "off, so nobody else's addresses move");
+        assert_eq!(rule.action, Action::Vpn);
+        assert_eq!(rule.ip, ["172.16.0.0/12"]);
+
+        // Saved and read back, the offer is remembered.
+        let text = toml::to_string(&profile).expect("serialises");
+        let mut back: Profile = toml::from_str(&text).expect("parses");
+        assert!(back.routing.vpn_rule_offered);
+        assert!(!offer_vpn_rule(&mut back));
+
+        // Deleted, it stays deleted.
+        back.routing
+            .rules
+            .retain(|rule| rule.name.as_deref() != Some(VPN_RULE));
+        assert!(!offer_vpn_rule(&mut back));
+        assert_eq!(back.routing.rules.len(), 2);
+
+        // A profile without the flag reads as before, and writes none.
+        assert!(
+            !toml::to_string(&plain)
+                .expect("serialises")
+                .contains("vpn_rule_offered")
+        );
     }
 }
 

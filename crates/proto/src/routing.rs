@@ -65,6 +65,11 @@ pub struct Routing {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_preset: Option<String>,
 
+    /// The rule «ovpn маршрут» has been put in once, beside a work VPN; one
+    /// deleted since is not put back (`offer_vpn_rule` in the window).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vpn_rule_offered: bool,
+
     // Left out when empty, like every list in a rule: bliss writes the profile
     // itself, and `rule = []` is noise in a file that has no rules.
     #[serde(default, rename = "rule", skip_serializing_if = "Vec::is_empty")]
@@ -81,6 +86,7 @@ impl Default for Routing {
             fallback: Action::Proxy,
             geo_dir: None,
             current_preset: None,
+            vpn_rule_offered: false,
             rules: Vec::new(),
             presets: Vec::new(),
         }

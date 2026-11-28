@@ -1053,6 +1053,17 @@ async fn drive(
     // The rule table lives here rather than inside `start`, so it survives a
     // stop and can be asked questions while the tunnel is down — which is when
     // someone is most likely to be editing rules.
+    // A profile with a work VPN gets «ovpn маршрут», switched off, once.
+    {
+        let mut next = setup.profile.clone();
+        if crate::profile_file::offer_vpn_rule(&mut next) {
+            next.routing.ensure_ids();
+            match save_profile(&mut store, &next) {
+                Ok(()) => setup.profile = next,
+                Err(e) => tracing::warn!("routing: the VPN's rule was not saved: {e}"),
+            }
+        }
+    }
     let mut rules = Rules::from_setup(&setup);
     publish_routing(&frames, &rules, setup.tun);
     publish_geo(&frames, &setup);
@@ -1090,6 +1101,7 @@ async fn drive(
     system_proxy.apply(proxy, &setup, running.is_some());
 
     loop {
+        system_proxy.follow_rules(&setup);
         tokio::select! {
             command = commands.recv() => {
                 let Some(command) = command else { break };
@@ -2038,6 +2050,12 @@ async fn drive(
                     Command::AddVpn { name, profile } => {
                         match add_vpn(&mut setup, &mut store, &frames, &name, profile.0) {
                             Ok(name) => {
+                                // The rules may have gained «ovpn маршрут».
+                                rules = Rules::from_setup(&setup);
+                                publish_routing(&frames, &rules, setup.tun);
+                                if let Some(parts) = running.as_ref() {
+                                    parts.serving.set_router(Arc::clone(&rules.router));
+                                }
                                 vpn.disconnect(running.as_ref());
                                 vpn.connect(&setup, &own, &frames);
                                 toaster.show(&frames, format!("Профиль «{name}» добавлен, подключаюсь…"), false);
@@ -2172,11 +2190,25 @@ struct SystemProxy {
     applying: JoinHandle<()>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, PartialEq)]
 struct Wish {
     mode: ProxyMode,
     /// Where bliss serves, or none while it does not.
     at: Option<SocketAddr>,
+    /// The ranges rules send to the work VPN, which the bypass list leaves
+    /// to bliss (`sysproxy::apply`).
+    through: Vec<(std::net::Ipv4Addr, u8)>,
+}
+
+/// Every IPv4 range a switched-on rule sends through the work VPN.
+fn vpn_ranges(routing: &bliss_proto::Routing) -> Vec<(std::net::Ipv4Addr, u8)> {
+    routing
+        .rules
+        .iter()
+        .filter(|rule| rule.enabled && rule.action == bliss_proto::Action::Vpn)
+        .flat_map(|rule| rule.ip.iter())
+        .filter_map(|ip| bliss_core::sysproxy::ipv4_range(ip))
+        .collect()
 }
 
 impl SystemProxy {
@@ -2185,12 +2217,12 @@ impl SystemProxy {
         let shown = frames.clone();
         let applying = tokio::spawn(async move {
             while wished.changed().await.is_ok() {
-                let Some(Wish { mode, at }) = *wished.borrow_and_update() else {
+                let Some(Wish { mode, at, through }) = wished.borrow_and_update().clone() else {
                     continue;
                 };
                 let dir = work_dir.clone();
                 let applied = tokio::task::spawn_blocking(move || {
-                    bliss_core::sysproxy::apply(mode, &dir, at)
+                    bliss_core::sysproxy::apply(mode, &dir, at, &through)
                 })
                 .await;
                 match applied {
@@ -2237,7 +2269,27 @@ impl SystemProxy {
             SocketAddr::new(ip, inbound.http)
         });
         self.frames.send_modify(|f| f.proxy_mode = mode);
-        self.wish.send_replace(Some(Wish { mode, at }));
+        self.wish.send_replace(Some(Wish {
+            mode,
+            at,
+            through: vpn_ranges(&setup.profile.routing),
+        }));
+    }
+
+    /// Write the settings again when the rules sending ranges to the VPN
+    /// have changed under a proxy that points at bliss, so the bypass list
+    /// follows them. Asked after every command; a comparison when nothing
+    /// changed.
+    fn follow_rules(&self, setup: &Setup) {
+        let current = self.wish.borrow().clone();
+        let Some(wish) = current else { return };
+        if wish.mode != ProxyMode::Set || wish.at.is_none() {
+            return;
+        }
+        let through = vpn_ranges(&setup.profile.routing);
+        if through != wish.through {
+            self.wish.send_replace(Some(Wish { through, ..wish }));
+        }
     }
 
     /// Let the change being made finish, and take no more.
@@ -2503,6 +2555,9 @@ fn add_vpn(
         enabled: true,
         openvpn: text,
     });
+    if crate::profile_file::offer_vpn_rule(&mut next) {
+        next.routing.ensure_ids();
+    }
     save_profile(store, &next)?;
     setup.profile = next;
     forget_problem(setup, frames);
