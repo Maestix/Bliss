@@ -2023,6 +2023,24 @@ table.
   Either way the rules are compiled again (`took_up_engine`): geoip.dat and
   geosite.dat came in the same archive, and rules about countries had been
   compiled from none.
+- **bliss's own copy is updated on a click, never by itself** (the user:
+  every six hours is too often; v2rayN's way). The settings' «Обновления»
+  card names `xray-core X` with «Проверить движок» (`Command::EngineCheck`,
+  `check_engine`): `xray version` of the copy in the work dir against the
+  release `install_engine` would take (stable, else the newest), through
+  the tunnel and then straight; «Не удалось спросить GitHub» when neither
+  answers, never «последняя». A newer one gives «Обновить движок»
+  (`EngineUpdate`): the tunnel stops — Windows will not replace a running
+  `xray.exe` — the install runs as the missing engine's does, and the
+  tunnel comes back only if it was up; a failed update leaves the old
+  engine and brings the tunnel back on it. An engine the profile names
+  (`[engine] xray`) is the person's and is not offered
+  (`managed_engine`). The first version deadlocked the engine loop: an
+  `if let` held `frames.borrow()` across a `send_modify` on the same
+  watch — read such a value into a local first. **On Android xray ships
+  in the APK** (`libxray.so`, `XRAY_VERSION` in `android/build-native.sh`)
+  and moves only with bliss: Android 10 and later run nothing an app
+  downloads into its own folders.
 - **Downloads are timed by silence**, not length: 20 s to connect and 60 s
   without a byte. The 300 s on the whole request cut off a 15 MB archive on
   any link under 50 KB/s.

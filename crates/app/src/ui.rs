@@ -8091,7 +8091,10 @@ fn Settings(frame: Frame) -> Element {
                         }
                     }
                 }
-                UpdateCard { update: frame.update.clone() }
+                UpdateCard {
+                    update: frame.update.clone(),
+                    engine_busy: matches!(frame.engine_setup, crate::engine::EngineSetup::Installing { .. }),
+                }
                 GeoCard { geo: frame.geo.clone() }
                 VpnCard { vpn: frame.vpn.clone() }
                 AboutCard {}
@@ -8124,7 +8127,7 @@ fn AboutCard() -> Element {
 /// since a `.deb` is apt's to replace and a replaced binary loses the
 /// capability TUN needs. Checked every six hours by itself.
 #[component]
-fn UpdateCard(update: crate::engine::UpdateView) -> Element {
+fn UpdateCard(update: crate::engine::UpdateView, engine_busy: bool) -> Element {
     use crate::engine::UpdatePhase;
     let controller = use_context::<Controller>();
     let busy = matches!(
@@ -8207,6 +8210,37 @@ fn UpdateCard(update: crate::engine::UpdateView) -> Element {
                             move |_| controller.send(Command::UpdateCheck)
                         },
                         icon: rsx! { crate::icons::Refresh { size: 15, color: ACCENT } },
+                    }
+                }
+            }
+            if let Some(engine) = update.engine.clone() {
+                div { style: "display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:8px 0 0",
+                    span { style: "font-size:13.5px;color:var(--color-neutral-600)",
+                        if let Some(newer) = update.engine_offer.clone() {
+                            "xray-core {engine} → {newer}"
+                        } else {
+                            "xray-core {engine}"
+                        }
+                    }
+                    if update.engine_offer.is_some() {
+                        Button {
+                            label: if engine_busy { "Обновляю движок…" } else { "Обновить движок" },
+                            enabled: !engine_busy,
+                            onclick: {
+                                let controller = controller.clone();
+                                move |_| controller.send(Command::EngineUpdate)
+                            },
+                            icon: rsx! { crate::icons::Refresh { size: 15, color: ACCENT } },
+                        }
+                    } else {
+                        QuietButton {
+                            label: if update.engine_checking { "Проверяю…" } else { "Проверить движок" },
+                            onclick: {
+                                let controller = controller.clone();
+                                move |_| controller.send(Command::EngineCheck)
+                            },
+                            icon: rsx! { crate::icons::Refresh { size: 14, color: ACCENT } },
+                        }
                     }
                 }
             }

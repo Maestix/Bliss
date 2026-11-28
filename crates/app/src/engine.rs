@@ -273,6 +273,13 @@ pub struct UpdateView {
     pub phase: UpdatePhase,
     /// When GitHub was last asked, in seconds since 1970.
     pub checked: Option<i64>,
+    /// bliss's own copy of xray-core: the version on the disk, and a newer
+    /// one on GitHub when there is one. None for an engine the profile
+    /// names (`[engine] xray`), which is the person's to keep.
+    pub engine: Option<String>,
+    pub engine_offer: Option<String>,
+    /// GitHub is being asked about xray-core: on a click only, as v2rayN does.
+    pub engine_checking: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -561,6 +568,18 @@ pub enum Command {
     },
     /// The new version is in place, or why not. The engine's, to itself.
     UpdateFetched(Result<PathBuf, String>),
+    /// xray-core on the disk and the newest on GitHub, when the second is
+    /// newer. The engine's, to itself.
+    EngineChecked {
+        current: Option<String>,
+        newer: Result<Option<String>, ()>,
+    },
+    /// Ask GitHub whether there is a newer xray-core than bliss's own copy.
+    EngineCheck,
+    /// Put the newer xray-core in place of bliss's own copy: the tunnel
+    /// stops for it (Windows will not replace a running file) and comes
+    /// back after.
+    EngineUpdate,
     /// Open the card of the server at this place: its details, its link to
     /// copy or show as a QR code. The tag as for a delete.
     ServerCard {
@@ -1124,6 +1143,8 @@ async fn drive(
     // bliss's own updates: the release found, and when GitHub was last asked.
     let mut update_found: Option<crate::updates::Available> = None;
     let mut update_asked = 0i64;
+    // An engine update under way, and whether the tunnel was up before it.
+    let mut engine_updating: Option<bool> = None;
     crate::updates::forget_the_old();
     frames.send_modify(|f| {
         f.update.installs = crate::updates::Platform::this_desktop().installs();
@@ -1599,10 +1620,28 @@ async fn drive(
                     Command::EngineInstalled(outcome) => match outcome {
                         Ok(version) => {
                             tracing::info!("engine: xray-core {version} installed");
-                            frames.send_modify(|f| f.engine_setup = EngineSetup::Present);
+                            // After an update, the tunnel comes back only if it was up.
+                            let start_after = engine_updating.take().unwrap_or(true);
+                            frames.send_modify(|f| {
+                                f.engine_setup = EngineSetup::Present;
+                                f.update.engine = Some(version.clone());
+                                f.update.engine_offer = None;
+                            });
                             toaster.show(&frames, format!("Движок xray-core {version} установлен"), false);
                             took_up_engine(&setup, &mut rules, running.as_ref(), &frames);
-                            if running.is_none() {
+                            if running.is_none() && start_after {
+                                running = start(&setup, selected, wiring(&tracker, &rules.router, &vpn.way, &frames, &own)).await;
+                                system_proxy.apply(proxy, &setup, running.is_some());
+                            }
+                        }
+                        // An update that failed leaves the old engine where it
+                        // was: the tunnel comes back on it.
+                        Err(why) if engine_updating.is_some() => {
+                            tracing::error!("engine: not updated: {why}");
+                            let was_up = engine_updating.take().unwrap_or(false);
+                            frames.send_modify(|f| f.engine_setup = EngineSetup::Present);
+                            toaster.show(&frames, format!("Движок не обновился: {why}"), true);
+                            if was_up && running.is_none() {
                                 running = start(&setup, selected, wiring(&tracker, &rules.router, &vpn.way, &frames, &own)).await;
                                 system_proxy.apply(proxy, &setup, running.is_some());
                             }
@@ -1735,6 +1774,60 @@ async fn drive(
                         {
                             tracing::info!("update: fetching bliss {}", release.version);
                             install_update(release, setup.work_dir.join("update"), via(running.as_ref()), &frames, &own);
+                        }
+                    }
+                    Command::EngineCheck => {
+                        tracing::info!("update: asking GitHub about xray-core");
+                        // Read and let go before `send_modify`: a borrow held
+                        // across it is a deadlock on the frame's own lock.
+                        let checking = frames.borrow().update.engine_checking;
+                        if let (Some(path), false) = (managed_engine(&setup), checking) {
+                            frames.send_modify(|f| f.update.engine_checking = true);
+                            let (own, route) = (own.clone(), via(running.as_ref()));
+                            tokio::spawn(async move {
+                                let (current, newer) = check_engine(&path, route).await;
+                                if let Some(own) = own.upgrade() {
+                                    let _ = own.send(Command::EngineChecked { current, newer });
+                                }
+                            });
+                        }
+                    }
+                    Command::EngineChecked { current, newer } => {
+                        tracing::info!("update: xray-core on the disk {current:?}, GitHub's {newer:?}");
+                        match &newer {
+                            Ok(Some(newer)) => tracing::info!("update: xray-core {newer} is out"),
+                            Ok(None) => toaster.show(&frames, "Это последняя версия xray-core", false),
+                            Err(()) if current.is_none() => {
+                                toaster.show(&frames, "Не удалось узнать версию движка на диске", true)
+                            }
+                            Err(()) => toaster.show(&frames, "Не удалось спросить GitHub о новом xray-core", true),
+                        }
+                        let newer = newer.ok().flatten();
+                        frames.send_modify(|f| {
+                            if current.is_some() {
+                                f.update.engine = current;
+                            }
+                            f.update.engine_offer = newer;
+                            f.update.engine_checking = false;
+                        });
+                    }
+                    Command::EngineUpdate => {
+                        let busy = engine_updating.is_some()
+                            || matches!(frames.borrow().engine_setup, EngineSetup::Installing { .. });
+                        if !busy && frames.borrow().update.engine_offer.is_some() && managed_engine(&setup).is_some() {
+                            let was_up = running.is_some();
+                            tracing::info!("engine: updating xray-core; the tunnel stops for it");
+                            stop_now(&mut running, &frames).await;
+                            system_proxy.apply(proxy, &setup, false);
+                            engine_updating = Some(was_up);
+                            frames.send_modify(|f| {
+                                f.engine_setup = EngineSetup::Installing {
+                                    stage: "ищу последнюю версию".to_owned(),
+                                    percent: None,
+                                };
+                            });
+                            // Straight: the tunnel is down while its engine is replaced.
+                            fetch_engine(setup.work_dir.clone(), None, frames.clone(), own.clone());
                         }
                     }
                     Command::UpdateFetched(result) => match result {
@@ -3216,6 +3309,47 @@ fn check_update(
     });
 }
 
+/// bliss's own xray-core, when the profile names none and it is there.
+fn managed_engine(setup: &Setup) -> Option<PathBuf> {
+    if setup.profile.engine.xray.is_some() {
+        return None;
+    }
+    let path = setup.work_dir.join(bliss_xray::ENGINE_FILE);
+    path.is_file().then_some(path)
+}
+
+/// The version of the engine at `path`, and the release `install_engine`
+/// would fetch when it is newer: the newest stable one, or the newest of
+/// any kind when none of the recent ones is stable. Through the tunnel,
+/// then straight; nothing offered when GitHub cannot be asked.
+async fn check_engine(
+    path: &Path,
+    via: Option<SocketAddr>,
+) -> (Option<String>, Result<Option<String>, ()>) {
+    let Ok(current) = bliss_xray::check_version(path, None).await else {
+        return (None, Err(()));
+    };
+    let latest = |via: Option<SocketAddr>| async move {
+        let client = bliss_xray::client(via).ok()?;
+        let release = match bliss_xray::select(&client, bliss_xray::Channel::Stable, None).await {
+            Err(bliss_xray::DownloadError::NoStable(_)) => {
+                bliss_xray::select(&client, bliss_xray::Channel::Newest, None).await
+            }
+            found => found,
+        }
+        .ok()?;
+        bliss_xray::Version::parse(release.version())
+    };
+    let mut found = latest(via).await;
+    if found.is_none() && via.is_some() {
+        found = latest(None).await;
+    }
+    let newer = found
+        .map(|latest| (latest > current).then(|| latest.to_string()))
+        .ok_or(());
+    (Some(current.to_string()), newer)
+}
+
 /// Fetch the new version into `dir`, checked, and put it where the running
 /// one is (`updates::replace_running`), off the loop; the window starts it
 /// and leaves once the frame says `Ready`.
@@ -3720,6 +3854,9 @@ async fn start(setup: &Setup, selected: usize, wiring: Wiring<'_>) -> Option<Run
         f.state = State::Running;
         f.engine = format!("xray-core {version}");
         f.error = None;
+        if setup.profile.engine.xray.is_none() {
+            f.update.engine = Some(version.to_string());
+        }
     });
 
     let bridge = xray.socks_addr();
