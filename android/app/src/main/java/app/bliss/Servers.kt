@@ -113,7 +113,7 @@ private fun Empty(add: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).card().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Image(painterResource(R.drawable.cat), null, Modifier.size(220.dp, 190.dp))
         Text("Здесь пока тихо", style = T.sheet)
-        Text("Добавьте сервер — ссылкой или подпиской. Потом подключайтесь одной кнопкой на главном экране.",
+        Text("Добавьте сервер — ссылкой или подпиской.",
             style = T.body.copy(fontSize = 14.sp, color = C.N400), modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
         Btn("Добавить", icon = Icons.Plus, modifier = Modifier.fillMaxWidth(), onClick = add)
     }
@@ -275,7 +275,6 @@ fun ServerSheet(frame: Frame, c: Commands, close: () -> Unit, all: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f).padding(bottom = 10.dp)) {
                 Text("Сервер", style = T.sheet)
-                Text("смена — секунда без сети", style = T.small.copy(fontSize = 12.5.sp))
             }
             Image(painterResource(R.drawable.bunny), null, Modifier.padding(end = 12.dp).size(96.dp, 90.dp))
         }
@@ -302,7 +301,6 @@ fun AddSheet(prefill: String, c: Commands, close: () -> Unit, scan: () -> Unit, 
     BlissSheet(close) {
         Column(Modifier.padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 14.dp)) {
             Text("Добавить", style = T.sheet)
-            Text("сервер или подписку — bliss поймёт по ссылке сам", style = T.small)
         }
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AddTile(Icons.Clip, "Вставить", "из буфера обмена", Modifier.weight(1f)) {
@@ -327,8 +325,6 @@ fun AddSheet(prefill: String, c: Commands, close: () -> Unit, scan: () -> Unit, 
             },
         )
         Text(verdict.first, style = T.small.copy(color = verdict.second), modifier = Modifier.padding(start = 20.dp, top = 8.dp, end = 20.dp))
-        Text("Ссылку можно и просто отправить: «Поделиться» в мессенджере → bliss.",
-            style = T.tiny.copy(fontSize = 12.5.sp), modifier = Modifier.padding(start = 20.dp, top = 14.dp, end = 20.dp))
         Row(Modifier.padding(start = 12.dp, top = 6.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = manual).padding(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Ico(Icons.Plus, C.Accent, size = 18.dp)
@@ -365,7 +361,7 @@ fun verdict(text: String): Triple<String, Color, Boolean> {
     val t = text.trim().lowercase()
     val m = Regex("^(vless|vmess|trojan|ss|socks|hysteria2|hy2|wireguard)://").find(t)
     return when {
-        t.isEmpty() -> Triple("ссылка видна только здесь — в списке будет лишь имя", C.N500, false)
+        t.isEmpty() -> Triple("", C.N500, false)
         m != null -> Triple("Сервер ${m.groupValues[1].uppercase()} — ляжет в «Свои»", C.Good, true)
         t.startsWith("https://") || t.startsWith("http://") -> Triple("Подписка — загружу список серверов", C.Good, true)
         t.startsWith("tuic://") -> Triple("tuic:// движок xray не знает — такой сервер не добавить", C.BadText, false)

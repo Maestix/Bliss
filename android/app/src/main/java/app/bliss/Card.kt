@@ -320,7 +320,6 @@ fun FormSheet(frame: Frame, start: JSONObject, key: String?, c: Commands, close:
                 }
                 Field("FINALMASK (FM, JSON)", "finalmask")
             }
-            Text("Сервер сохранится ссылкой — такой же, как вставленная", style = T.tiny, modifier = Modifier.padding(top = 14.dp))
         }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Btn("Отмена", accent = false, modifier = Modifier.weight(1f), onClick = close)

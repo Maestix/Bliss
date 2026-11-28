@@ -46,10 +46,6 @@ fun Settings(frame: Frame, c: Commands, openTraffic: () -> Unit, openNetwork: (S
     ) {
         Text("Настройки", style = T.title, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp))
 
-        Section("Что идёт через bliss") {
-            Line("Весь телефон", "VPN-сервис Android: каждое приложение, UDP, звонки и игры. " +
-                "IPv6 пока отклоняется, и приложения уходят на IPv4 — мимо туннеля не идёт ничего.")
-        }
         NetworksCard(frame, openNetwork)
         UpdateCard(frame.update, c)
         GeoCard(frame.geo, c)
@@ -76,7 +72,6 @@ fun Settings(frame: Frame, c: Commands, openTraffic: () -> Unit, openNetwork: (S
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("Трафик, соединения и журнал", style = T.body)
-                Text("то же, что по строке скоростей на Главной", style = T.tiny.copy(fontSize = 12.5.sp))
             }
             Ico(Icons.Right, C.N600)
         }
@@ -85,9 +80,9 @@ fun Settings(frame: Frame, c: Commands, openTraffic: () -> Unit, openNetwork: (S
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Image(painterResource(R.drawable.mark), null, Modifier.size(24.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("bliss ${BuildConfig.VERSION_NAME} · тестовая", style = T.body.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp))
+                    Text("bliss ${BuildConfig.VERSION_NAME}", style = T.body.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp))
                 }
-                Text(if (frame.engine.isEmpty()) "движок xray — внутри приложения" else "движок ${frame.engine} — внутри приложения",
+                Text(if (frame.engine.isEmpty()) "движок xray" else "движок ${frame.engine}",
                     style = T.tiny.copy(fontSize = 12.5.sp), modifier = Modifier.padding(top = 4.dp))
                 Text("Comfortaa · SIL Open Font License", style = T.tiny.copy(fontSize = 12.5.sp))
                 // GPL-3.0 section 7(b): versions passed on keep this line (see NOTICE).
@@ -103,14 +98,6 @@ private fun Section(title: String, content: @Composable () -> Unit) {
     Column(Modifier.padding(bottom = 12.dp).fillMaxWidth().card().padding(16.dp)) {
         Kicker(title, Modifier.padding(bottom = 8.dp))
         content()
-    }
-}
-
-@Composable
-private fun Line(title: String, hint: String) {
-    Column(Modifier.padding(vertical = 4.dp)) {
-        Text(title, style = T.body)
-        Text(hint, style = T.tiny.copy(fontSize = 12.5.sp))
     }
 }
 
@@ -133,9 +120,6 @@ private fun UpdateCard(update: UpdateView, c: Commands) {
     }
     val busy = update.phase == "checking" || update.phase == "downloading"
     Section("Обновления") {
-        Text("Сейчас bliss ${BuildConfig.VERSION_NAME}. Новые версии берутся из релизов на GitHub и " +
-            "проверяются по контрольной сумме; Android спросит, ставить ли.",
-            style = T.tiny.copy(fontSize = 12.5.sp), modifier = Modifier.padding(bottom = 8.dp))
         if (update.version != null && update.notes.isNotBlank()) {
             Text(update.notes, style = T.tiny.copy(fontSize = 12.5.sp, color = C.N300),
                 maxLines = 8, modifier = Modifier.padding(bottom = 8.dp))
@@ -182,8 +166,6 @@ private fun UpdateCard(update: UpdateView, c: Commands) {
 @Composable
 private fun GeoCard(geo: GeoView, c: Commands) {
     Section("Гео-файлы") {
-        Text("Списки сайтов и адресов по категориям и странам — для правил вида geosite:youtube и geoip:ru.",
-            style = T.tiny.copy(fontSize = 12.5.sp), modifier = Modifier.padding(bottom = 10.dp))
         for (source in geo.sources) {
             val on = source.key == geo.source
             Row(
@@ -222,7 +204,6 @@ private fun GeoCard(geo: GeoView, c: Commands) {
         Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Обновлять раз в неделю", style = T.body)
-                Text("когда туннель включается, через него", style = T.tiny.copy(fontSize = 12.5.sp))
             }
             Toggle(geo.auto) { c("geo_auto", "on" to it) }
         }
@@ -278,8 +259,7 @@ private fun NetworksCard(frame: Frame, open: (String, String) -> Unit) {
         )
     }
     Section("Сети") {
-        Text("Когда телефон переходит в сеть, bliss может сам включиться или выключиться, сменить сервер и пресет. " +
-            "Работает, пока bliss не выключен кнопкой.",
+        Text("В какой сети bliss включается, выключается или меняет сервер и пресет.",
             style = T.tiny.copy(fontSize = 12.5.sp), modifier = Modifier.padding(bottom = 6.dp))
         val now = frame.network
         if (now != null) {

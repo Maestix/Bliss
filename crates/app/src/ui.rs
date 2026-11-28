@@ -2393,12 +2393,6 @@ fn VpnCard(vpn: crate::engine::VpnView) -> Element {
                     background-color:var(--color-surface);border-radius:8px;\
                     box-shadow:var(--shadow-sm)",
             span { style: "font:700 16px/1 var(--font-heading);padding:0 0 8px", "Рабочий VPN" }
-            span {
-                style: "padding:0 0 6px;font-size:13px;line-height:1.5;color:var(--color-neutral-500)",
-                "Для рабочих сайтов, по профилю OpenVPN (.ovpn), который выдали на работе. \
-                 Через VPN идёт только то, что правила отправляют «через VPN»: остальной \
-                 трафик и DNS остаются как были."
-            }
             if let Some(note) = service {
                 span {
                     style: "padding:2px 0 6px;font-size:12.5px;line-height:1.45;color:#cbbaf4",
@@ -2452,9 +2446,6 @@ fn VpnCard(vpn: crate::engine::VpnView) -> Element {
                 div {
                     style: "display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:6px 0 2px",
                     OvpnPicker { label: "Выбрать файл .ovpn" }
-                    span { style: "font-size:12.5px;color:var(--color-neutral-600)",
-                        "или скопируйте текст файла и нажмите Ctrl+V"
-                    }
                 }
             }
         }
@@ -2533,9 +2524,7 @@ fn AddServerCard(frame: Frame) -> Element {
                     "Добавьте сервер"
                 }
                 span { style: "font-size:14px;line-height:1.5;color:var(--color-neutral-400)",
-                    "Вставьте ссылку на сервер — vless://, vmess://, trojan://, ss://, \
-                     hysteria2:// или wireguard:// — или адрес подписки: их даёт провайдер. \
-                     bliss сохранит их в профиль и подключится. Можно просто нажать Ctrl+V."
+                    "Вставьте ссылку на сервер или адрес подписки — или нажмите Ctrl+V."
                 }
             }
             ImportForm { frame, placeholder: "vless://, trojan://, ss://… или https://… подписки", manual: true }
@@ -2857,10 +2846,7 @@ fn Servers(frame: Frame) -> Element {
                 GivesWay {
                     style: "flex:1;font-size:13.5px;color:var(--color-neutral-500)",
                     // The hint that sat under the list, when there is room.
-                    parts: vec![
-                        plural(frame.servers.len() as u64, "сервер", "сервера", "серверов"),
-                        "· переключение перезапускает движок".to_owned(),
-                    ],
+                    parts: vec![plural(frame.servers.len() as u64, "сервер", "сервера", "серверов")],
                 }
                 // What the screen does to the whole list, where the other
                 // screens keep theirs (`Обновить все` on the subscriptions screen).
@@ -3103,8 +3089,7 @@ fn ActionsTab(frame: Frame) -> Element {
                     align-content:start;padding-top:2px",
 
             ActionCard {
-                title: if probing { "Проверяю серверы…" } else { "Проверить серверы" },
-                hint: "рукопожатие до каждого из профиля",
+                title: if probing { "Проверяю отклик…" } else { "Проверить отклик" },
                 enabled: !probing && !frame.servers.is_empty(),
                 onclick: {
                     let controller = controller.clone();
@@ -3114,7 +3099,6 @@ fn ActionsTab(frame: Frame) -> Element {
             }
             ActionCard {
                 title: if checking(&frame) { "Проверяю доступ…" } else { "Проверить доступ" },
-                hint: "открыть страницу через каждый сервер",
                 enabled: !checking(&frame) && !frame.servers.is_empty(),
                 onclick: {
                     let controller = controller.clone();
@@ -3124,7 +3108,6 @@ fn ActionsTab(frame: Frame) -> Element {
             }
             ActionCard {
                 title: "Перезапустить туннель",
-                hint: if on { "поднять заново на том же сервере" } else { "туннель выключен" },
                 enabled: on,
                 onclick: {
                     let controller = controller.clone();
@@ -3134,7 +3117,6 @@ fn ActionsTab(frame: Frame) -> Element {
             }
             ActionCard {
                 title: "Папка bliss",
-                hint: "журнал, движок, конфиг движка",
                 enabled: true,
                 onclick: {
                     let controller = controller.clone();
@@ -3224,10 +3206,6 @@ fn SystemProxy(frame: Frame) -> Element {
                     }
                 }
             }
-            span {
-                style: "font-size:12px;line-height:1.45;color:var(--color-neutral-600)",
-                "{proxy_note(chosen)}"
-            }
         }
     }
 }
@@ -3248,44 +3226,11 @@ fn choice_ring(chosen: bool) -> &'static str {
     }
 }
 
-/// One line saying what the choice does to the machine, in plain terms.
-///
-/// Worth the space: this is the only control in bliss that changes how *other*
-/// programs reach the network, and the three words alone do not say that.
-///
-/// On Linux the setting is the desktop's, GNOME's or KDE's, and what follows
-/// it is the programs that read it — browsers and the desktop's own — rather
-/// than everything on the machine.
-fn proxy_note(mode: ProxyMode) -> &'static str {
-    match mode {
-        ProxyMode::Unchanged if cfg!(windows) => {
-            "bliss не трогает настройки Windows. Прокси прописываете сами."
-        }
-        ProxyMode::Unchanged => "bliss не трогает настройки системы. Прокси прописываете сами.",
-        ProxyMode::Set if cfg!(windows) => {
-            "Весь трафик Windows идёт через bliss, пока туннель поднят. \
-                           При выходе настройки вернутся как были."
-        }
-        ProxyMode::Set => {
-            "Браузеры и программы, что берут прокси из настроек GNOME или KDE, идут через \
-             bliss, пока туннель поднят. При выходе настройки вернутся как были."
-        }
-        ProxyMode::Clear if cfg!(windows) => {
-            "Прокси в Windows выключен — на случай, если его оставила \
-                             другая программа."
-        }
-        ProxyMode::Clear => {
-            "Прокси в настройках рабочего стола выключен — на случай, если его оставила \
-             другая программа."
-        }
-    }
-}
-
 #[component]
 fn ActionCard(
     icon: Element,
     title: String,
-    hint: String,
+    #[props(default)] hint: String,
     enabled: bool,
     onclick: EventHandler<MouseEvent>,
 ) -> Element {
@@ -3304,7 +3249,9 @@ fn ActionCard(
             {icon}
             div { style: "display:flex;flex-direction:column;gap:2px;min-width:0",
                 span { style: "font-size:14.5px", "{title}" }
-                span { style: "font-size:12.5px;color:var(--color-neutral-600)", "{hint}" }
+                if !hint.is_empty() {
+                    span { style: "font-size:12.5px;color:var(--color-neutral-600)", "{hint}" }
+                }
             }
         }
     }
@@ -3614,7 +3561,7 @@ fn Connections(frame: Frame) -> Element {
                     } else if narrowed {
                         format!("показано {} из {}", rows.len(), frame.connections.len())
                     } else {
-                        "правый клик по строке — правило для её программы или сайта".to_owned()
+                        String::new()
                     }],
                 }
             }
@@ -3761,9 +3708,7 @@ fn Routing(frame: Frame) -> Element {
                         span { style: "font-size:14.5px", "Правил пока нет" }
                         span {
                             style: "font-size:13px;line-height:1.45;color:var(--color-neutral-500)",
-                            "Сейчас всё идёт через прокси. Можно добавить стартовый набор — \
-                             реклама блокируется, локальная сеть идёт напрямую, — или своё \
-                             правило кнопкой вверху."
+                            "Стартовый набор: реклама блокируется, локальная сеть — напрямую."
                         }
                     }
                     div { style: "margin-left:auto;flex:none",
@@ -3910,11 +3855,6 @@ fn PresetBar(view: crate::engine::RoutingView) -> Element {
             }
             for (name, current) in pills {
                 PresetChip { key: "{name}", name: name.clone(), current, drifted: view.drifted }
-            }
-            if view.presets.is_empty() && naming().is_none() {
-                span { style: "font-size:13px;color:var(--color-neutral-600)",
-                    "положения переключателей под именем — переключаются одним кликом"
-                }
             }
             if let Some(name) = current {
                 div { style: "display:flex;align-items:center;gap:2px",
@@ -4115,10 +4055,7 @@ fn RuleList(view: crate::engine::RoutingView, vpn: bool) -> Element {
                 span { style: "flex:none;font:700 16px/1 var(--font-heading)", "Правила" }
                 GivesWay {
                     style: "flex:1;font-size:13px;color:var(--color-neutral-600)",
-                    parts: vec![
-                        "сверху вниз, срабатывает первое".to_owned(),
-                        "· клик — изменить".to_owned(),
-                    ],
+                    parts: vec!["сверху вниз, срабатывает первое".to_owned()],
                 }
                 Button {
                     label: "Добавить правило",
@@ -4135,9 +4072,7 @@ fn RuleList(view: crate::engine::RoutingView, vpn: bool) -> Element {
                     span {
                         style: "padding:14px 2px;font-size:14px;line-height:1.5;\
                                 color:var(--color-neutral-600)",
-                        "Ни одного правила — всё решает строка «Всё остальное». Своё правило \
-                         добавляется кнопкой «Добавить правило» или правым кликом по соединению \
-                         в «Логах и трафике»."
+                        "Правил нет — всё решает «Всё остальное»."
                     }
                 }
                 for (at, rule) in view.rules.iter().enumerate() {
@@ -4377,7 +4312,7 @@ fn Checker(
                     } else {
                         GivesWay {
                             style: "flex:1;font-size:13px;color:var(--color-neutral-600)",
-                            parts: vec!["куда пойдёт адрес, без подключения".to_owned()],
+                            parts: Vec::new(),
                         }
                     }
                 }
@@ -5805,7 +5740,7 @@ fn LogStrip(revision: u64) -> Element {
                 span {
                     style: "margin-left:auto;font-size:12.5px;color:var(--color-neutral-600);\
                             min-width:0;overflow:hidden;white-space:nowrap",
-                    if note.is_empty() { "строка копируется кликом" } else { "{note}" }
+                    "{note}"
                 }
                 Button {
                     label: "Скопировать всё",
@@ -7048,10 +6983,6 @@ fn ServerFormDialog(draft: FormDraft, saved: Option<crate::engine::Added>) -> El
                     }
                 }
                 div { style: "flex:none;display:flex;align-items:center;gap:8px;padding-top:2px",
-                    span {
-                        style: "font-size:12px;color:var(--color-neutral-700);line-height:1.4",
-                        "Сервер сохранится ссылкой — такой же, как вставленная"
-                    }
                     div { style: "margin-left:auto" }
                     Button {
                         label: "Отмена",
@@ -7671,11 +7602,6 @@ fn Subscriptions(frame: Frame) -> Element {
                             background-color:var(--color-surface);border-radius:8px;\
                             box-shadow:var(--shadow-sm)",
                     span { style: "font:700 16px/1 var(--font-heading)", "Добавить подписку" }
-                    span { style: "font-size:13px;line-height:1.5;color:var(--color-neutral-500)",
-                        "Адрес списка серверов от провайдера. bliss загрузит список — через туннель, \
-                         если он поднят, — и будет обновлять его раз в 12 часов. Ctrl+V в любом месте \
-                         окна тоже добавляет."
-                    }
                     ImportForm { frame: frame.clone(), placeholder: "https://…", wide: true }
                 }
 
@@ -7684,8 +7610,7 @@ fn Subscriptions(frame: Frame) -> Element {
                         span {
                             style: "padding:10px 2px;font-size:14px;line-height:1.5;\
                                     color:var(--color-neutral-600)",
-                            "Подписок пока нет. Серверы из подписки появятся в списке серверов \
-                             и будут обновляться сами."
+                            "Подписок пока нет."
                         }
                     }
                     for row in frame.subscriptions.iter() {
@@ -7968,11 +7893,6 @@ fn SubscriptionEditor(draft: SubDraft) -> Element {
                                 }
                             },
                         }
-                        span {
-                            style: "font-size:12.5px;line-height:1.5;color:var(--color-neutral-600)",
-                            "Своё название остаётся и после обновлений. Без него подписку называет \
-                             провайдер, а пока он не назвал — адрес."
-                        }
                     }
 
                     div { style: "flex:none;display:flex;flex-direction:column;gap:6px",
@@ -8002,8 +7922,7 @@ fn SubscriptionEditor(draft: SubDraft) -> Element {
                         }
                         span {
                             style: "font-size:12.5px;line-height:1.5;color:var(--color-neutral-600)",
-                            "Целиком адрес не показывается: в нём ваш личный токен. Пустое поле \
-                             оставляет прежний, а с новым список загрузится сразу."
+                            "Адрес скрыт: в нём ваш токен. Пустое поле — оставить прежний."
                         }
                         div { style: "display:flex;padding-top:2px",
                             Button {
@@ -8107,7 +8026,6 @@ fn Settings(frame: Frame) -> Element {
                         } else {
                             "Запускать при входе в систему"
                         },
-                        hint: "bliss откроется, когда вы войдёте в систему, и сразу поднимет туннель.",
                         onclick: {
                             let controller = controller.clone();
                             move |_| controller.send(Command::Startup { on: !on, minimized })
@@ -8118,12 +8036,6 @@ fn Settings(frame: Frame) -> Element {
                         checked: on && minimized,
                         enabled: on,
                         title: "В трее",
-                        hint: if cfg!(windows) {
-                            "Окно не появится: bliss будет ждать значком у часов."
-                        } else {
-                            "Окно не появится: bliss будет ждать значком в трее, а где трея \
-                             нет, откроется свёрнутым."
-                        },
                         onclick: {
                             let controller = controller.clone();
                             move |_| controller.send(Command::Startup { on: true, minimized: !minimized })
@@ -8136,7 +8048,6 @@ fn Settings(frame: Frame) -> Element {
                             checked: listed,
                             enabled: true,
                             title: "Значок в меню приложений",
-                            hint: "bliss появится среди программ, и у его окна будет свой значок.",
                             onclick: {
                                 let controller = controller.clone();
                                 move |_| controller.send(Command::MenuEntry(!listed))
@@ -8220,7 +8131,6 @@ fn UpdateCard(update: crate::engine::UpdateView) -> Element {
         update.phase,
         UpdatePhase::Checking | UpdatePhase::Downloading(..) | UpdatePhase::Ready(_)
     );
-    let current = env!("CARGO_PKG_VERSION");
     let (status, failed) = match (&update.phase, &update.offer) {
         (UpdatePhase::Checking, _) => ("Спрашиваю GitHub…".to_owned(), false),
         (UpdatePhase::Downloading(got, total), _) if *total > 0 => (
@@ -8256,17 +8166,6 @@ fn UpdateCard(update: crate::engine::UpdateView) -> Element {
                     background-color:var(--color-surface);border-radius:8px;\
                     box-shadow:var(--shadow-sm)",
             span { style: "font:700 16px/1 var(--font-heading);padding:0 0 8px", "Обновления" }
-            span {
-                style: "font-size:12.5px;line-height:1.45;color:var(--color-neutral-600);padding:0 0 6px",
-                if update.installs {
-                    "Сейчас bliss {current}. Новые версии берутся из релизов на GitHub и \
-                     проверяются по контрольной сумме; ставятся по кнопке, после чего bliss \
-                     перезапустится."
-                } else {
-                    "Сейчас bliss {current}. О новой версии bliss скажет здесь; поставить её \
-                     нужно самому — пакетом или архивом со страницы релиза."
-                }
-            }
             if let Some(offer) = update.offer.as_ref().filter(|o| !o.notes.is_empty()) {
                 span {
                     style: "font-size:12.5px;line-height:1.45;color:#cbbaf4;white-space:pre-wrap;\
@@ -8336,11 +8235,6 @@ fn GeoCard(geo: GeoView) -> Element {
                     background-color:var(--color-surface);border-radius:8px;\
                     box-shadow:var(--shadow-sm)",
             span { style: "font:700 16px/1 var(--font-heading);padding:0 0 8px", "Гео-файлы" }
-            span {
-                style: "font-size:12.5px;line-height:1.45;color:var(--color-neutral-600);padding:0 0 6px",
-                "Списки сайтов и адресов по категориям и странам — для правил вида \
-                 geosite:youtube и geoip:ru."
-            }
             for source in crate::rule_sets::SOURCES.iter() {
                 {
                     let on = source.key == geo.source;
@@ -8395,8 +8289,6 @@ fn GeoCard(geo: GeoView) -> Element {
                 checked: geo.auto,
                 enabled: true,
                 title: "Обновлять раз в неделю",
-                hint: "Когда списки уже скачаны отсюда: раз в неделю bliss возьмёт новые, через \
-                       туннель, если он включён.",
                 onclick: {
                     let on = geo.auto;
                     move |_| controller.send(Command::GeoAuto(!on))
@@ -8437,7 +8329,7 @@ fn CheckRow(
     checked: bool,
     enabled: bool,
     title: String,
-    hint: String,
+    #[props(default)] hint: String,
     onclick: EventHandler<MouseEvent>,
 ) -> Element {
     let class = match (enabled, checked) {
@@ -8459,9 +8351,11 @@ fn CheckRow(
             }
             div { style: "display:flex;flex-direction:column;gap:3px;min-width:0",
                 span { style: "font-size:14.5px", "{title}" }
-                span {
-                    style: "font-size:12.5px;line-height:1.45;color:var(--color-neutral-600)",
-                    "{hint}"
+                if !hint.is_empty() {
+                    span {
+                        style: "font-size:12.5px;line-height:1.45;color:var(--color-neutral-600)",
+                        "{hint}"
+                    }
                 }
             }
         }
