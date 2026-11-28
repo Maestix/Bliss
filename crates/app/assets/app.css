@@ -472,6 +472,12 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
   transition: background-color .14s ease, color .14s ease;
 }
 .quiet-act:hover { color: #ee82c4; background-color: rgba(238, 130, 196, .10); }
+
+/* «Доступна 0.5.21» under the engine in the rail: the way to the settings'
+   update card, in the accent, as a quiet button is. */
+.rail-update { font-size: 12.5px; color: var(--color-accent-300); cursor: pointer; }
+.rail-update:hover { color: #ee82c4; }
+
 .preset-chip.on {
   color: #ee82c4; background-color: rgba(238, 130, 196, .14);
   box-shadow: inset 0 0 0 1px rgba(238, 130, 196, .30);

@@ -223,6 +223,8 @@ pub struct Frame {
     pub engine_setup: EngineSetup,
     /// The rule sets: which list, what is on the disk, a fetch under way.
     pub geo: GeoView,
+    /// bliss's own new versions: one on GitHub, and one on its way in.
+    pub update: UpdateView,
     /// The card open over the servers or the subscriptions, if any.
     pub card: Option<Card>,
     /// The answer to the server form's last save.
@@ -258,6 +260,40 @@ pub struct CardServer {
     /// the provider wrote it.
     pub manual: bool,
     pub form: bliss_proto::ServerForm,
+}
+
+/// A new version of bliss, as the window shows it (`updates.rs`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UpdateView {
+    /// The newer release, when there is one.
+    pub offer: Option<UpdateOffer>,
+    /// Whether bliss puts it in place itself here: on Windows; Linux is
+    /// only told.
+    pub installs: bool,
+    pub phase: UpdatePhase,
+    /// When GitHub was last asked, in seconds since 1970.
+    pub checked: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UpdateOffer {
+    pub version: String,
+    /// The release's page.
+    pub page: String,
+    pub notes: String,
+    pub size: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum UpdatePhase {
+    #[default]
+    Idle,
+    Checking,
+    /// Bytes so far, and of how many.
+    Downloading(u64, u64),
+    /// The new version is where the running one was: start it and leave.
+    Ready(PathBuf),
+    Failed(String),
 }
 
 /// The rule sets as the settings screen shows them.
@@ -512,6 +548,19 @@ pub enum Command {
     GeoAuto(bool),
     /// The fetch finished. Only the engine sends this, to itself.
     GeoDone(Result<(), String>),
+    /// Ask GitHub for a new version of bliss now.
+    UpdateCheck,
+    /// Fetch the new version and put it in place (Windows).
+    UpdateInstall,
+    /// GitHub's answer. Only the engine sends this, to itself; `asked` when
+    /// a click asked, which is then answered in words even when there is
+    /// nothing new.
+    UpdateChecked {
+        found: Result<Option<crate::updates::Available>, String>,
+        asked: bool,
+    },
+    /// The new version is in place, or why not. The engine's, to itself.
+    UpdateFetched(Result<PathBuf, String>),
     /// Open the card of the server at this place: its details, its link to
     /// copy or show as a QR code. The tag as for a delete.
     ServerCard {
@@ -622,6 +671,8 @@ impl std::fmt::Debug for TunRaised {
 pub enum Reveal {
     /// Where the log, the engine and its generated config live.
     WorkDir,
+    /// The page of the new release, in the browser.
+    UpdatePage,
 }
 
 /// The window's handle on the engine.
@@ -1070,6 +1121,13 @@ async fn drive(
     // When the rule sets were last tried for, by the wall clock, so a network
     // that refuses them is not asked every five minutes (`geo_due`).
     let mut geo_tried = 0i64;
+    // bliss's own updates: the release found, and when GitHub was last asked.
+    let mut update_found: Option<crate::updates::Available> = None;
+    let mut update_asked = 0i64;
+    crate::updates::forget_the_old();
+    frames.send_modify(|f| {
+        f.update.installs = crate::updates::Platform::this_desktop().installs();
+    });
 
     // Whether the connections screen is open, and so whether the frame
     // carries the table (`Command::Table`).
@@ -1626,6 +1684,70 @@ async fn drive(
                             toaster.show(&frames, format!("Гео-файлы не обновились: {why}"), true);
                         }
                     },
+                    Command::UpdateCheck => {
+                        if !matches!(frames.borrow().update.phase, UpdatePhase::Checking | UpdatePhase::Downloading(..)) {
+                            update_asked = jiff::Timestamp::now().as_second();
+                            check_update(via(running.as_ref()), true, &frames, &own);
+                        }
+                    }
+                    Command::UpdateChecked { found, asked } => {
+                        let now = jiff::Timestamp::now().as_second();
+                        match found {
+                            Ok(found) => {
+                                match &found {
+                                    Some(release) => tracing::info!("update: bliss {} is out", release.version),
+                                    None => tracing::info!("update: this is the newest bliss"),
+                                }
+                                if asked && found.is_none() {
+                                    toaster.show(&frames, "Это последняя версия bliss", false);
+                                }
+                                frames.send_modify(|f| {
+                                    f.update.offer = found.as_ref().map(|release| UpdateOffer {
+                                        version: release.version.clone(),
+                                        page: release.page.clone(),
+                                        notes: release.notes.clone(),
+                                        size: release.size,
+                                    });
+                                    f.update.checked = Some(now);
+                                    f.update.phase = UpdatePhase::Idle;
+                                });
+                                update_found = found;
+                            }
+                            Err(why) => {
+                                tracing::warn!("update: GitHub was not asked: {why}");
+                                frames.send_modify(|f| {
+                                    f.update.phase = if asked {
+                                        UpdatePhase::Failed(why.clone())
+                                    } else {
+                                        UpdatePhase::Idle
+                                    };
+                                });
+                            }
+                        }
+                    }
+                    Command::UpdateInstall => {
+                        let busy = matches!(
+                            frames.borrow().update.phase,
+                            UpdatePhase::Checking | UpdatePhase::Downloading(..) | UpdatePhase::Ready(_)
+                        );
+                        if let (Some(release), false) = (update_found.clone(), busy)
+                            && crate::updates::Platform::this_desktop().installs()
+                        {
+                            tracing::info!("update: fetching bliss {}", release.version);
+                            install_update(release, setup.work_dir.join("update"), via(running.as_ref()), &frames, &own);
+                        }
+                    }
+                    Command::UpdateFetched(result) => match result {
+                        Ok(exe) => {
+                            tracing::info!("update: the new version is in place; starting it");
+                            frames.send_modify(|f| f.update.phase = UpdatePhase::Ready(exe));
+                        }
+                        Err(why) => {
+                            tracing::warn!("update: {why}");
+                            frames.send_modify(|f| f.update.phase = UpdatePhase::Failed(why.clone()));
+                            toaster.show(&frames, format!("Обновление не встало: {why}"), true);
+                        }
+                    },
                     Command::ServerCard { index, tag } => {
                         let links = links_of(&setup.profile);
                         let found = setup
@@ -1880,6 +2002,12 @@ async fn drive(
                         }
                     }
                     Command::Reveal(Reveal::WorkDir) => reveal(&setup.work_dir),
+                    // The page GitHub named, never one the window sends.
+                    Command::Reveal(Reveal::UpdatePage) => {
+                        if let Some(release) = update_found.as_ref().filter(|r| r.page.starts_with("https://github.com/")) {
+                            reveal(std::path::Path::new(&release.page));
+                        }
+                    }
                     Command::Startup { on, minimized } => {
                         match exe.as_deref() {
                             Ok(path) => match crate::startup::set(&startup_keys, path, on, minimized) {
@@ -2144,6 +2272,12 @@ async fn drive(
                     publish_subscriptions(&frames, &setup.profile, &fetching, &problems);
                 }
                 let now = jiff::Timestamp::now().as_second();
+                if now - update_asked >= crate::updates::CHECK_EVERY
+                    && matches!(frames.borrow().update.phase, UpdatePhase::Idle | UpdatePhase::Failed(_))
+                {
+                    update_asked = now;
+                    check_update(route, false, &frames, &own);
+                }
                 if frames.borrow().geo.fetching.is_none() && geo_due(&setup, now, geo_tried) {
                     geo_tried = now;
                     tracing::info!("geo: the rule sets are a week old; fetching them");
@@ -3051,6 +3185,92 @@ fn fetch_geo(
             let _ = own.send(Command::GeoDone(result));
         }
     });
+}
+
+/// Ask GitHub for a newer bliss off the loop, through the tunnel when it is
+/// up and straight if that fails, and hand the answer back through it.
+fn check_update(
+    via: Option<SocketAddr>,
+    asked: bool,
+    frames: &watch::Sender<Frame>,
+    own: &mpsc::WeakUnboundedSender<Command>,
+) {
+    if asked {
+        frames.send_modify(|f| f.update.phase = UpdatePhase::Checking);
+    }
+    let own = own.clone();
+    tokio::spawn(async move {
+        let platform = crate::updates::Platform::this_desktop();
+        let current = env!("CARGO_PKG_VERSION");
+        let ask = |via: Option<SocketAddr>| async move {
+            let client = crate::updates::client(via.map(|a| (a, None)))?;
+            crate::updates::check(&client, platform, current).await
+        };
+        let mut found = ask(via).await;
+        if found.is_err() && via.is_some() {
+            found = ask(None).await;
+        }
+        if let Some(own) = own.upgrade() {
+            let _ = own.send(Command::UpdateChecked { found, asked });
+        }
+    });
+}
+
+/// Fetch the new version into `dir`, checked, and put it where the running
+/// one is (`updates::replace_running`), off the loop; the window starts it
+/// and leaves once the frame says `Ready`.
+fn install_update(
+    release: crate::updates::Available,
+    dir: PathBuf,
+    via: Option<SocketAddr>,
+    frames: &watch::Sender<Frame>,
+    own: &mpsc::WeakUnboundedSender<Command>,
+) {
+    frames.send_modify(|f| f.update.phase = UpdatePhase::Downloading(0, release.size));
+    let (frames, own) = (frames.clone(), own.clone());
+    tokio::spawn(async move {
+        let progress = {
+            let frames = frames.clone();
+            move |got, total| {
+                frames.send_modify(|f| {
+                    if matches!(f.update.phase, UpdatePhase::Downloading(..)) {
+                        f.update.phase = UpdatePhase::Downloading(got, total);
+                    }
+                });
+            }
+        };
+        let fetch = |via: Option<SocketAddr>| {
+            let (release, dir, progress) = (&release, &dir, &progress);
+            async move {
+                let client = crate::updates::client(via.map(|a| (a, None)))?;
+                crate::updates::download(&client, release, dir, progress).await
+            }
+        };
+        let mut fetched = fetch(via).await;
+        if fetched.is_err() && via.is_some() {
+            fetched = fetch(None).await;
+        }
+        let result = match fetched {
+            Ok(file) => tokio::task::spawn_blocking(move || place_update(&file))
+                .await
+                .unwrap_or_else(|e| Err(e.to_string())),
+            Err(why) => Err(why),
+        };
+        if let Some(own) = own.upgrade() {
+            let _ = own.send(Command::UpdateFetched(result));
+        }
+    });
+}
+
+#[cfg(windows)]
+fn place_update(file: &std::path::Path) -> Result<PathBuf, String> {
+    crate::updates::replace_running(file)
+}
+
+#[cfg(not(windows))]
+fn place_update(file: &std::path::Path) -> Result<PathBuf, String> {
+    let _ = std::fs::remove_file(file);
+    Err("здесь bliss не ставит обновления сам".to_owned())
 }
 
 /// Fetch the engine off the loop, as `bliss engine install` does, showing in

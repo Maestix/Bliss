@@ -116,6 +116,14 @@ pub enum Cmd {
     /// The rule sets' fetch: bytes so far, then how it ended.
     GeoProgress(u64),
     GeoDone(Result<(), String>),
+    /// GitHub's answer about a newer bliss; `asked` by a tap.
+    UpdateChecked {
+        found: Result<Option<crate::updates::Available>, String>,
+        asked: bool,
+    },
+    /// The APK's fetch: bytes so far, then the checked file or why not.
+    UpdateProgress(u64),
+    UpdateDone(Result<PathBuf, String>),
 }
 
 /// A tunnel that is up: the stack reading the TUN, and which server's
@@ -554,6 +562,15 @@ struct Engine {
     geo_problem: Option<String>,
     /// The categories, read once the editor asks, until it closes.
     categories: Option<Vec<String>>,
+    /// A newer bliss, and how far the APK has come (`Frame::update`).
+    update: Option<crate::updates::Available>,
+    update_phase: &'static str,
+    update_got: u64,
+    update_apk: Option<PathBuf>,
+    update_problem: Option<String>,
+    update_checked: Option<i64>,
+    /// When GitHub was last asked, tap or not.
+    update_asked: i64,
     /// Journals written for sharing so far (`Frame::journal`).
     journals: u64,
     /// The card the screens have open (`Frame::card`).
@@ -637,6 +654,13 @@ impl Engine {
             geo_fetch: None,
             geo_problem: None,
             categories: None,
+            update: None,
+            update_phase: "idle",
+            update_got: 0,
+            update_apk: None,
+            update_problem: None,
+            update_checked: None,
+            update_asked: 0,
             journals: 0,
             card: None,
             saved: None,
@@ -818,6 +842,50 @@ impl Engine {
                     self.geo_fetch = Some(bytes);
                 }
             }
+            Cmd::UpdateChecked { found, asked } => {
+                self.update_phase = "idle";
+                match found {
+                    Ok(found) => {
+                        match &found {
+                            Some(release) => {
+                                tracing::info!("update: bliss {} is out", release.version)
+                            }
+                            None => tracing::info!("update: this is the newest bliss"),
+                        }
+                        if asked && found.is_none() {
+                            self.toast("Это последняя версия bliss", false, false);
+                        }
+                        self.update_checked = Some(jiff::Timestamp::now().as_second());
+                        self.update_problem = None;
+                        self.update = found;
+                    }
+                    Err(why) => {
+                        tracing::warn!("update: GitHub was not asked: {why}");
+                        if asked {
+                            self.update_phase = "failed";
+                            self.update_problem = Some(why);
+                        }
+                    }
+                }
+            }
+            Cmd::UpdateProgress(got) => {
+                if self.update_phase == "downloading" {
+                    self.update_got = got;
+                }
+            }
+            Cmd::UpdateDone(result) => match result {
+                Ok(apk) => {
+                    tracing::info!("update: the APK is here and checked");
+                    self.update_phase = "ready";
+                    self.update_apk = Some(apk);
+                }
+                Err(why) => {
+                    tracing::warn!("update: {why}");
+                    self.toast(&format!("Обновление не скачалось: {why}"), true, false);
+                    self.update_phase = "failed";
+                    self.update_problem = Some(why);
+                }
+            },
             Cmd::GeoDone(result) => {
                 self.geo_fetch = None;
                 match result {
@@ -981,6 +1049,12 @@ impl Engine {
                 label,
                 action,
             } => self.app_route(&package, &label, action.as_deref()),
+            UiCommand::UpdateCheck => {
+                if !matches!(self.update_phase, "checking" | "downloading") {
+                    self.check_update(true);
+                }
+            }
+            UiCommand::UpdateFetch => self.fetch_update(),
             UiCommand::GeoUpdate { source } => {
                 if let Some(source) = source {
                     self.settings.geo_source = geo::source(&source).key.to_owned();
@@ -1489,6 +1563,11 @@ impl Engine {
 
     fn refresh_stale(&mut self) {
         let now = jiff::Timestamp::now().as_second();
+        if now - self.update_asked >= crate::updates::CHECK_EVERY
+            && matches!(self.update_phase, "idle" | "failed")
+        {
+            self.check_update(false);
+        }
         let stale: Vec<String> = self
             .profile
             .subscriptions
@@ -1877,6 +1956,115 @@ impl Engine {
                 let _ = own.send(Cmd::GeoDone(result));
             }
         });
+    }
+
+    // --- bliss's own updates -------------------------------------------------
+
+    /// Ask GitHub for a newer bliss, through the tunnel when it is up and
+    /// straight when that fails.
+    fn check_update(&mut self, asked: bool) {
+        self.update_asked = jiff::Timestamp::now().as_second();
+        if asked {
+            self.update_phase = "checking";
+            self.update_problem = None;
+        }
+        let via = self
+            .running
+            .as_ref()
+            .map(|r| (r.socks, Some(self.login.clone())));
+        let own = self.own.clone();
+        tokio::spawn(async move {
+            let ask = |via| async move {
+                let client = crate::updates::client(via)?;
+                crate::updates::check(
+                    &client,
+                    crate::updates::Platform::Android,
+                    env!("CARGO_PKG_VERSION"),
+                )
+                .await
+            };
+            let tunnelled = via.is_some();
+            let mut found = ask(via).await;
+            if found.is_err() && tunnelled {
+                found = ask(None).await;
+            }
+            if let Some(own) = own.upgrade() {
+                let _ = own.send(Cmd::UpdateChecked { found, asked });
+            }
+        });
+    }
+
+    /// Fetch the newer APK into the app's own `update` folder, checked
+    /// against the release's sums; the screens install it once it is ready.
+    fn fetch_update(&mut self) {
+        let Some(release) = self.update.clone() else {
+            return;
+        };
+        if matches!(self.update_phase, "checking" | "downloading") {
+            return;
+        }
+        if self.update_phase == "ready" && self.update_apk.as_ref().is_some_and(|apk| apk.exists())
+        {
+            // Fetched already: the screens are asked to install it again.
+            self.update_got = release.size;
+            return;
+        }
+        self.update_phase = "downloading";
+        self.update_got = 0;
+        self.update_problem = None;
+        let dir = self.paths.files.join("update");
+        // An APK of an older offer is not wanted any more.
+        let _ = std::fs::remove_dir_all(&dir);
+        let via = self
+            .running
+            .as_ref()
+            .map(|r| (r.socks, Some(self.login.clone())));
+        let own = self.own.clone();
+        tracing::info!("update: fetching bliss {}", release.version);
+        tokio::spawn(async move {
+            let progress = |got, _total| {
+                if let Some(own) = own.upgrade() {
+                    let _ = own.send(Cmd::UpdateProgress(got));
+                }
+            };
+            let fetch = |via| {
+                let (release, dir, progress) = (&release, &dir, &progress);
+                async move {
+                    let client = crate::updates::client(via)?;
+                    crate::updates::download(&client, release, dir, progress).await
+                }
+            };
+            let tunnelled = via.is_some();
+            let mut result = fetch(via.clone()).await;
+            if result.is_err() && tunnelled {
+                result = fetch(None).await;
+            }
+            if let Some(own) = own.upgrade() {
+                let _ = own.send(Cmd::UpdateDone(result));
+            }
+        });
+    }
+
+    fn update_view(&self) -> crate::protocol::UpdateView {
+        crate::protocol::UpdateView {
+            version: self.update.as_ref().map(|r| r.version.clone()),
+            page: self.update.as_ref().map(|r| r.page.clone()),
+            notes: self
+                .update
+                .as_ref()
+                .map(|r| r.notes.clone())
+                .unwrap_or_default(),
+            size: self.update.as_ref().map_or(0, |r| r.size),
+            phase: self.update_phase,
+            got: self.update_got,
+            apk: self
+                .update_apk
+                .as_ref()
+                .filter(|_| self.update_phase == "ready")
+                .map(|apk| apk.display().to_string()),
+            problem: self.update_problem.clone(),
+            checked: self.update_checked,
+        }
     }
 
     /// Once they are here, the rule sets are kept a week old at most.
@@ -2603,6 +2791,7 @@ impl Engine {
                 fetching: self.geo_fetch,
                 problem: self.geo_problem.clone(),
             },
+            update: self.update_view(),
             categories: self.categories.clone(),
             journal: self.journals,
             network: self.network.as_ref().map(|seen| self.net_view(seen)),

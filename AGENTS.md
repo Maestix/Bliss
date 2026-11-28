@@ -247,6 +247,39 @@ cargo build -p bliss         # target/debug/bliss.exe
   messages carry no `Claude-Session:` line: the user asked for the session
   link to be taken out of every message and the tag's, which took a
   history rewrite on their side.
+- **bliss updates itself from those releases** (`crates/app/src/updates.rs`,
+  shared with the phone by `#[path]`), asked for by the user on 29
+  November with «спросить и обновить» and Linux only told. Every six hours
+  by the wall clock (`CHECK_EVERY`, on the subscriptions' five-minute tick;
+  on the phone in `refresh_stale`), and on «Проверить», both engines ask
+  GitHub's API for the last ten releases — through the tunnel when it is
+  up, straight if that fails — and take the newest that is neither draft
+  nor prerelease, is newer by its numbers, and carries this platform's
+  file and `SHA256SUMS.txt` (`pick`). The files are named with the tag,
+  `v` and all: `bliss-v0.5.20-windows-x86_64.exe`. A file is streamed to
+  disk under a cap (256 MB), hashed as it arrives and kept only if its
+  line in the sums matches. **Windows**: the running `bliss.exe` is renamed
+  to `bliss.exe.old` (Windows allows a running file's rename, not its
+  replacement), the new one put in its place — renamed, or copied from
+  another volume — and on any failure the old one goes back; the window
+  then starts it with `--after-update` (no console, `wants_console`) and
+  leaves as «Выход» does, so the proxy is put back first; the new copy
+  waits up to 30 s for the window's claim (rule 24) and deletes the `.old`
+  as it starts (`forget_the_old`). A folder the user cannot write
+  (Program Files) is said in words. **Linux** shows the version, its notes
+  and «Страница релиза»: a `.deb` is apt's, and a replaced binary loses
+  its `setcap`. **Android**: the engine fetches the APK into
+  `files/update/` and the screens write it into a `PackageInstaller`
+  session (`Installer.kt`; no FileProvider), Android asking to confirm;
+  `REQUEST_INSTALL_PACKAGES`, and «Разрешить установку» opens Android's
+  page for unknown sources when bliss lacks it. The same signing key
+  (above) is what lets it install over. Installing ends the tunnel's
+  process too. The rail shows «Доступна X» under the engine, which leads
+  to the settings' card. Seen in a window under Xvfb on Linux: the card,
+  a refusal in words with GitHub out of reach, and an offer from a list
+  served locally (`BLISS_RELEASES` names another list, for probes). Not
+  run: a real download from GitHub (the container's HTTP client cannot
+  reach it), the replace and restart on Windows, the install on a phone.
 - **Working from Linux, check Windows' build too.** A test in `stack.rs`
   that used `Gateway::for_tests` — Linux's alone — without
   `#[cfg(target_os = "linux")]` passed every run in a Linux container and

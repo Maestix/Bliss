@@ -957,6 +957,28 @@ fn close_menu() {
     out_of_menu(&dioxus::desktop::window(), false);
 }
 
+/// Set once the new version has been started, so it is started once.
+static RESTARTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Start the version an update put in place and leave. It waits for this
+/// one to let go of the window (`--after-update`), which it does as it
+/// ends; leaving is «Выход», so the system proxy goes back first.
+fn restart_into(exe: &std::path::Path, window: &dioxus::desktop::DesktopContext) {
+    match std::process::Command::new(exe)
+        .arg(crate::AFTER_UPDATE)
+        .spawn()
+    {
+        Ok(_) => {
+            tracing::info!("update: the new version has started; leaving");
+            quit(window);
+        }
+        Err(e) => {
+            // The new file is in place: the next start is the new version.
+            tracing::error!("update: could not start {}: {e}", exe.display());
+        }
+    }
+}
+
 /// End the program. The window hides when it closes, so leaving has to say
 /// otherwise first; then it is the last window, and that ends the program.
 fn quit(window: &dioxus::desktop::DesktopContext) {
@@ -1418,6 +1440,14 @@ fn App() -> Element {
         async move {
             loop {
                 controller.changed().await;
+                // The new version is in place: start it and leave as «Выход»
+                // does, so the proxy goes back before it starts. Once.
+                if let crate::engine::UpdatePhase::Ready(exe) =
+                    controller.read(|f| f.update.phase.clone())
+                    && !RESTARTING.swap(true, std::sync::atomic::Ordering::Relaxed)
+                {
+                    restart_into(&exe, &window);
+                }
                 let words = controller.read(tray_tooltip);
                 if *TOOLTIP.peek() != words {
                     *TOOLTIP.write() = words;
@@ -1824,6 +1854,19 @@ fn Sidebar(screen: Signal<Screen>, frame: Frame) -> Element {
                 // Honest rather than aspirational: in stage 1 the engine really
                 // is someone else's process running alongside us.
                 span { style: "font-size:13px;color:var(--color-neutral-600)", "внешний процесс" }
+                // bliss's own version, and the way to a new one.
+                if let Some(offer) = frame.update.offer.clone() {
+                    span {
+                        class: "rail-update",
+                        title: "bliss {env!(\"CARGO_PKG_VERSION\")} — открыть настройки",
+                        onclick: move |_| screen.set(Screen::Settings),
+                        "Доступна {offer.version}"
+                    }
+                } else {
+                    span { style: "font-size:12.5px;color:var(--color-neutral-600)",
+                        "bliss {env!(\"CARGO_PKG_VERSION\")}"
+                    }
+                }
             }
         }
     }
@@ -8140,6 +8183,7 @@ fn Settings(frame: Frame) -> Element {
                         }
                     }
                 }
+                UpdateCard { update: frame.update.clone() }
                 GeoCard { geo: frame.geo.clone() }
                 VpnCard { vpn: frame.vpn.clone() }
                 AboutCard {}
@@ -8161,6 +8205,114 @@ fn AboutCard() -> Element {
             span {
                 style: "font-size:12.5px;line-height:1.45;color:var(--color-neutral-600)",
                 "Автор: Maestix · лицензия GPL-3.0 · github.com/Maestix/bliss"
+            }
+        }
+    }
+}
+
+/// bliss's own updates: this version, a newer one on GitHub with what it
+/// says about itself, and the button — on Windows it puts the new version
+/// in place and restarts into it, on Linux it opens the release's page,
+/// since a `.deb` is apt's to replace and a replaced binary loses the
+/// capability TUN needs. Checked every six hours by itself.
+#[component]
+fn UpdateCard(update: crate::engine::UpdateView) -> Element {
+    use crate::engine::UpdatePhase;
+    let controller = use_context::<Controller>();
+    let busy = matches!(
+        update.phase,
+        UpdatePhase::Checking | UpdatePhase::Downloading(..) | UpdatePhase::Ready(_)
+    );
+    let current = env!("CARGO_PKG_VERSION");
+    let (status, failed) = match (&update.phase, &update.offer) {
+        (UpdatePhase::Checking, _) => ("Спрашиваю GitHub…".to_owned(), false),
+        (UpdatePhase::Downloading(got, total), _) if *total > 0 => (
+            format!("Скачиваю… {} из {}", bytes(*got), bytes(*total)),
+            false,
+        ),
+        (UpdatePhase::Downloading(got, _), _) => (format!("Скачиваю… {}", bytes(*got)), false),
+        (UpdatePhase::Ready(_), _) => ("Готово, перезапускаюсь…".to_owned(), false),
+        (UpdatePhase::Failed(why), _) => (format!("Не вышло: {why}"), true),
+        (UpdatePhase::Idle, Some(offer)) => (
+            format!("Вышла версия {} · {}", offer.version, bytes(offer.size)),
+            false,
+        ),
+        (UpdatePhase::Idle, None) => match update.checked {
+            Some(at) => (
+                format!(
+                    "Это последняя версия · проверено {}",
+                    ago(at, jiff::Timestamp::now().as_second())
+                ),
+                false,
+            ),
+            None => ("Ещё не проверялось".to_owned(), false),
+        },
+    };
+    let status_color = if failed {
+        "#f2a7ad"
+    } else {
+        "var(--color-neutral-600)"
+    };
+    rsx! {
+        div {
+            style: "flex:none;display:flex;flex-direction:column;gap:4px;padding:16px;\
+                    background-color:var(--color-surface);border-radius:8px;\
+                    box-shadow:var(--shadow-sm)",
+            span { style: "font:700 16px/1 var(--font-heading);padding:0 0 8px", "Обновления" }
+            span {
+                style: "font-size:12.5px;line-height:1.45;color:var(--color-neutral-600);padding:0 0 6px",
+                if update.installs {
+                    "Сейчас bliss {current}. Новые версии берутся из релизов на GitHub и \
+                     проверяются по контрольной сумме; ставятся по кнопке, после чего bliss \
+                     перезапустится."
+                } else {
+                    "Сейчас bliss {current}. О новой версии bliss скажет здесь; поставить её \
+                     нужно самому — пакетом или архивом со страницы релиза."
+                }
+            }
+            if let Some(offer) = update.offer.as_ref().filter(|o| !o.notes.is_empty()) {
+                span {
+                    style: "font-size:12.5px;line-height:1.45;color:#cbbaf4;white-space:pre-wrap;\
+                            max-height:120px;overflow-y:scroll;overflow-x:hidden;padding:0 0 6px",
+                    "{offer.notes}"
+                }
+            }
+            span {
+                style: "padding:4px 0 4px;font-size:13.5px;line-height:1.45;color:{status_color}",
+                "{status}"
+            }
+            div { style: "display:flex;flex-wrap:wrap;gap:8px;padding:0 0 4px",
+                if let Some(offer) = update.offer.clone() {
+                    if update.installs {
+                        Button {
+                            label: "Обновить до {offer.version}",
+                            enabled: !busy,
+                            onclick: {
+                                let controller = controller.clone();
+                                move |_| controller.send(Command::UpdateInstall)
+                            },
+                            icon: rsx! { crate::icons::Refresh { size: 15, color: ACCENT } },
+                        }
+                    }
+                    QuietButton {
+                        label: "Страница релиза",
+                        icon: rsx! { crate::icons::Globe { size: 14, color: ACCENT } },
+                        onclick: {
+                            let controller = controller.clone();
+                            move |_| controller.send(Command::Reveal(crate::engine::Reveal::UpdatePage))
+                        },
+                    }
+                } else {
+                    Button {
+                        label: "Проверить",
+                        enabled: !busy,
+                        onclick: {
+                            let controller = controller.clone();
+                            move |_| controller.send(Command::UpdateCheck)
+                        },
+                        icon: rsx! { crate::icons::Refresh { size: 15, color: ACCENT } },
+                    }
+                }
             }
         }
     }

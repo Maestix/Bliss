@@ -38,5 +38,11 @@ pub mod rule_text;
 #[path = "../../app/src/rule_sets.rs"]
 pub mod rule_sets;
 
+/// bliss's own new versions, as the desktop finds them; the APK is handed
+/// to Android's installer by the screens.
+#[path = "../../app/src/updates.rs"]
+#[allow(dead_code)]
+pub mod updates;
+
 #[cfg(target_os = "android")]
 mod android;

@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         client = EngineClient(java.io.File(filesDir, "engine.sock").path, full = true)
-        pending = sheetFor(intent)
+        if (!Installer.answered(this, intent)) pending = sheetFor(intent)
         setContent {
             BlissTheme {
                 val frame by client.frames.collectAsStateWithLifecycle()
@@ -138,6 +138,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (Installer.answered(this, intent)) return
         sheetFor(intent)?.let { pending = it }
     }
 

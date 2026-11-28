@@ -40,6 +40,8 @@ data class Frame(
     val ticket: Long = 0,
     val holding: Boolean = false,
     val geo: GeoView = GeoView(),
+    /** A newer bliss on GitHub, and its APK on the way. */
+    val update: UpdateView = UpdateView(),
     /** Every geosite:/geoip: category, only while the rule editor asks. */
     val categories: List<String>? = null,
     /** Counts the journals written for sharing; a new number: journal.txt is ready. */
@@ -70,6 +72,17 @@ data class NetView(
 
 private fun netView(o: JSONObject) = NetView(o.getString("id"), o.getString("name"), o.optString("connect"),
     o.str("preset"), o.optBoolean("own"), o.str("server"), o.str("server_name"))
+
+/**
+ * A newer bliss (crates/android/src/protocol.rs, `UpdateView`): `phase` is
+ * "idle", "checking", "downloading", "ready" or "failed"; when ready, `apk`
+ * is the checked file for the installer.
+ */
+data class UpdateView(
+    val version: String? = null, val page: String? = null, val notes: String = "", val size: Long = 0,
+    val phase: String = "idle", val got: Long = 0, val apk: String? = null, val problem: String? = null,
+    val checked: Long? = null,
+)
 
 data class GeoSource(val key: String, val name: String, val about: String)
 data class GeoView(
@@ -187,6 +200,10 @@ fun applyPatch(prev: Frame, o: JSONObject): Frame {
                     g.optBoolean("auto", true), g.long("ip"), g.long("site"), g.long("updated"), g.long("fetching"), g.str("problem"),
                 )
             } ?: GeoView())
+            "update" -> f.copy(update = o.optJSONObject(key)?.let { u ->
+                UpdateView(u.str("version"), u.str("page"), u.optString("notes"), u.optLong("size"),
+                    u.optString("phase", "idle"), u.optLong("got"), u.str("apk"), u.str("problem"), u.long("checked"))
+            } ?: UpdateView())
             "journal" -> f.copy(journal = o.optLong(key))
             "network" -> f.copy(network = o.optJSONObject(key)?.let(::netView))
             "networks" -> f.copy(networks = o.optJSONArray(key).map(::netView))

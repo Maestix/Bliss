@@ -32,6 +32,7 @@ mod rule_text;
 mod startup;
 mod subscription;
 mod ui;
+mod updates;
 
 use std::io::{Read, Write};
 use std::net::SocketAddr;
@@ -51,6 +52,10 @@ struct Cli {
     /// at sign-in and the settings ask for a minimized window.
     #[arg(long)]
     minimized: bool,
+    /// Started by the version before it, which has just put this one in
+    /// its place: wait for it to let go of the window (`updates.rs`).
+    #[arg(long, hide = true)]
+    after_update: bool,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -192,7 +197,7 @@ fn main() -> Result<()> {
     match parsed.command {
         // No subcommand is the product: the window. The CLI is for setting it
         // up and for looking under the hood.
-        None => window(parsed.minimized).inspect_err(report_to_user),
+        None => window(parsed.minimized, parsed.after_update).inspect_err(report_to_user),
         Some(command) => {
             let runtime = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
@@ -365,10 +370,21 @@ fn raise_the_running_window() {}
 ///
 /// This thread belongs to the event loop from here on — every windowing library
 /// insists on the main thread — so the engine gets a runtime of its own.
-fn window(minimized: bool) -> Result<()> {
-    // Only one window at a time, and this is where a second copy stops.
+fn window(minimized: bool, after_update: bool) -> Result<()> {
+    // Only one window at a time, and this is where a second copy stops —
+    // unless the copy holding it is the version this update replaced, which
+    // lets go as it leaves: it is waited for, 30 s at most.
+    let mut claimed = only_window();
+    if after_update {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while claimed.is_none() && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            claimed = only_window();
+        }
+        tracing::info!("update: this is the new version");
+    }
     #[allow(unused_mut)]
-    let Some(mut only) = only_window() else {
+    let Some(mut only) = claimed else {
         tracing::info!("another bliss already has the window; leaving it to that one");
         raise_the_running_window();
         return Ok(());
@@ -1099,10 +1115,15 @@ fn webkit_environment() {
 /// Any argument used to mean yes. The window's one, `--minimized`, is what
 /// Windows passes when it starts bliss at sign-in with no terminal around, and
 /// a console of its own would have opened beside the minimized window every
-/// time the user signed in.
+/// time the user signed in. `--after-update` is the window too, started by
+/// the version an update replaced, which has no console to give it.
 fn wants_console(mut args: impl Iterator<Item = std::ffi::OsString>) -> bool {
-    args.any(|arg| arg.to_str() != Some(startup::MINIMIZED))
+    args.any(|arg| !matches!(arg.to_str(), Some(startup::MINIMIZED | AFTER_UPDATE)))
 }
+
+/// The flag the version an update replaced starts the new one with
+/// (`restart_into` in ui.rs).
+pub const AFTER_UPDATE: &str = "--after-update";
 
 fn parse_log_level(s: &str) -> Result<bliss_xray::LogLevel> {
     use bliss_xray::LogLevel::*;
@@ -1325,6 +1346,10 @@ mod tests {
         assert!(
             !wants_console(args(&["--minimized"])),
             "the window, as Windows starts it"
+        );
+        assert!(
+            !wants_console(args(&[AFTER_UPDATE])),
+            "the window, as the version before it starts it"
         );
         assert!(wants_console(args(&["check"])));
         assert!(

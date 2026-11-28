@@ -51,6 +51,7 @@ fun Settings(frame: Frame, c: Commands, openTraffic: () -> Unit, openNetwork: (S
                 "IPv6 пока отклоняется, и приложения уходят на IPv4 — мимо туннеля не идёт ничего.")
         }
         NetworksCard(frame, openNetwork)
+        UpdateCard(frame.update, c)
         GeoCard(frame.geo, c)
         Section("Запуск и защита") {
             Row(
@@ -110,6 +111,67 @@ private fun Line(title: String, hint: String) {
     Column(Modifier.padding(vertical = 4.dp)) {
         Text(title, style = T.body)
         Text(hint, style = T.tiny.copy(fontSize = 12.5.sp))
+    }
+}
+
+/**
+ * bliss's own updates: this version, a newer one on GitHub with its words,
+ * and the button that fetches the APK, checked, and hands it to Android's
+ * installer (Installer.kt). Looked for every six hours by itself.
+ */
+@Composable
+private fun UpdateCard(update: UpdateView, c: Commands) {
+    val context = LocalContext.current
+    // Set by the tap that fetched: the APK goes to the installer once it is here.
+    var wanted by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(update.phase, update.apk, wanted) {
+        val apk = update.apk
+        if (wanted && update.phase == "ready" && apk != null) {
+            wanted = false
+            Installer.install(context, apk)
+        }
+    }
+    val busy = update.phase == "checking" || update.phase == "downloading"
+    Section("Обновления") {
+        Text("Сейчас bliss ${BuildConfig.VERSION_NAME}. Новые версии берутся из релизов на GitHub и " +
+            "проверяются по контрольной сумме; Android спросит, ставить ли.",
+            style = T.tiny.copy(fontSize = 12.5.sp), modifier = Modifier.padding(bottom = 8.dp))
+        if (update.version != null && update.notes.isNotBlank()) {
+            Text(update.notes, style = T.tiny.copy(fontSize = 12.5.sp, color = C.N300),
+                maxLines = 8, modifier = Modifier.padding(bottom = 8.dp))
+        }
+        Text(
+            when {
+                update.phase == "checking" -> "Спрашиваю GitHub…"
+                update.phase == "downloading" && update.size > 0 -> "Скачиваю… ${bytes(update.got)} из ${bytes(update.size)}"
+                update.phase == "downloading" -> "Скачиваю… ${bytes(update.got)}"
+                update.phase == "ready" -> "Скачано и проверено — осталось подтвердить установку"
+                update.phase == "failed" -> "Не вышло: ${update.problem ?: ""}"
+                update.version != null -> "Вышла версия ${update.version} · ${bytes(update.size)}"
+                update.checked != null -> "Это последняя версия · проверено ${ago(update.checked)}"
+                else -> "Ещё не проверялось"
+            },
+            style = T.small.copy(color = if (update.phase == "failed") C.BadText else C.N400),
+        )
+        val version = update.version
+        when {
+            version == null -> Btn("Проверить", icon = Icons.Refresh, enabled = !busy,
+                modifier = Modifier.padding(top = 10.dp).fillMaxWidth()) { c("update_check") }
+            !Installer.allowed(context) -> {
+                Text("Android разрешит bliss ставить приложения после одного переключателя в его настройках.",
+                    style = T.tiny.copy(fontSize = 12.5.sp), modifier = Modifier.padding(top = 10.dp))
+                Btn("Разрешить установку", icon = Icons.Right, modifier = Modifier.padding(top = 10.dp).fillMaxWidth()) {
+                    Installer.askLeave(context)
+                }
+            }
+            update.phase == "ready" && update.apk != null -> Btn("Установить $version", icon = Icons.Refresh,
+                modifier = Modifier.padding(top = 10.dp).fillMaxWidth()) { Installer.install(context, update.apk) }
+            else -> Btn("Обновить до $version", icon = Icons.Refresh, enabled = !busy,
+                modifier = Modifier.padding(top = 10.dp).fillMaxWidth()) {
+                wanted = true
+                c("update_fetch")
+            }
+        }
     }
 }
 

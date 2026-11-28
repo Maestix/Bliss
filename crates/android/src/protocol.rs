@@ -57,6 +57,8 @@ pub struct Frame {
     /// Whether the engine holds a TUN: starting, switching or up.
     pub holding: bool,
     pub geo: GeoView,
+    /// bliss's own new version, and one on its way in.
+    pub update: UpdateView,
     /// Every category in the rule sets, `geosite:…` then `geoip:…`, only
     /// while the rule editor asks (`UiCommand::GeoNames`).
     pub categories: Option<Vec<String>>,
@@ -125,6 +127,25 @@ pub struct NetView {
     pub server_name: Option<String>,
     /// Whether the rule shown is this network's own (else «любой Wi-Fi»'s, or none).
     pub own: bool,
+}
+
+/// A newer bliss on GitHub (`updates.rs`), and the APK on its way: when
+/// `phase` is "ready", `apk` is a checked file in the app's own folder for
+/// the screens to hand to Android's installer.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct UpdateView {
+    /// The newer version, when there is one.
+    pub version: Option<String>,
+    pub page: Option<String>,
+    pub notes: String,
+    pub size: u64,
+    /// "idle", "checking", "downloading", "ready" or "failed".
+    pub phase: &'static str,
+    pub got: u64,
+    pub apk: Option<String>,
+    pub problem: Option<String>,
+    /// When GitHub was last asked, in seconds since 1970.
+    pub checked: Option<i64>,
 }
 
 /// The rule sets: where from, what is here, and a fetch under way.
@@ -356,6 +377,10 @@ pub enum UiCommand {
         form: Box<bliss_proto::ServerForm>,
         attempt: u64,
     },
+    /// Ask GitHub for a newer bliss now.
+    UpdateCheck,
+    /// Fetch the newer APK, checked, for the installer.
+    UpdateFetch,
     /// Fetch the rule sets, from another source when one is named.
     GeoUpdate {
         source: Option<String>,

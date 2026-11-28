@@ -24,6 +24,7 @@ jiff.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true                                  # the APK checked against the release's SHA256SUMS.txt
 tokio = { workspace = true }
 toml.workspace = true
 tracing.workspace = true
