@@ -1851,9 +1851,6 @@ fn Sidebar(screen: Signal<Screen>, frame: Frame) -> Element {
                         (_, false) => frame.engine.clone(),
                     }
                 }
-                // Honest rather than aspirational: in stage 1 the engine really
-                // is someone else's process running alongside us.
-                span { style: "font-size:13px;color:var(--color-neutral-600)", "внешний процесс" }
                 // bliss's own version, and the way to a new one.
                 if let Some(offer) = frame.update.offer.clone() {
                     span {
