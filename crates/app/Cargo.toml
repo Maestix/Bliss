@@ -63,6 +63,8 @@ windows = { workspace = true, features = [
     "Win32_System_Threading",
     # The tray's menu leaves at once rather than fading: see `animated` in ui.rs.
     "Win32_Graphics_Dwm",
+    # Explorer told to draw the new icon after an update: `refresh_icons`.
+    "Win32_UI_Shell",
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

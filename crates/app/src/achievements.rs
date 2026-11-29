@@ -422,6 +422,21 @@ impl Achievements {
         self.note(Event::ServerAdded)
     }
 
+    /// What the profile already holds as the engine starts: servers and
+    /// subscriptions added before the achievements existed count, or
+    /// «Подписка» stayed shut for a person with three of them — the user
+    /// found it so on the first day of 0.5.23.
+    pub fn already(&mut self, servers: bool, subscriptions: bool) -> Vec<&'static str> {
+        let mut opened = Vec::new();
+        if servers {
+            opened.extend(self.has_servers());
+        }
+        if subscriptions && self.saved.counts.subscriptions == 0 {
+            opened.extend(self.note(Event::Subscription));
+        }
+        opened
+    }
+
     /// Traffic and time since the last tick: `bytes` that went through the
     /// tunnel, `seconds` that passed with it up, and how long the current
     /// run has lasted (None while it is down).
@@ -603,6 +618,20 @@ mod tests {
         assert_eq!(a.has_servers(), ["Первый сервер"]);
         assert!(a.has_servers().is_empty());
         assert!(a.note(Event::ServerAdded).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Subscriptions a profile had before the achievements open «Подписка»
+    /// as the engine starts, once.
+    #[test]
+    fn what_the_profile_already_holds_counts() {
+        let dir = scratch("already");
+        let mut a = Achievements::load(&dir, Platform::Desktop);
+        assert_eq!(a.already(true, true), ["Первый сервер", "Подписка"]);
+        assert!(a.already(true, true).is_empty());
+        assert!(a.note(Event::Subscription).is_empty());
+        let mut b = Achievements::load(&scratch("already-none"), Platform::Desktop);
+        assert!(b.already(false, false).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

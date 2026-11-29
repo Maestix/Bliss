@@ -692,10 +692,13 @@ impl Engine {
         engine.settle_protocols();
         engine.offer_quic_rule();
         engine.reparse();
-        // Servers from before the achievements open «Первый сервер».
-        if !engine.profile.servers.is_empty() {
-            let _ = engine.achievements.has_servers();
-        }
+        // What the profile held before the achievements existed counts.
+        let (servers, subscriptions) = (
+            !engine.profile.servers.is_empty(),
+            !engine.profile.subscriptions.is_empty(),
+        );
+        let opened = engine.achievements.already(servers, subscriptions);
+        engine.opened(opened);
         engine
     }
 

@@ -266,7 +266,10 @@ cargo build -p bliss         # target/debug/bliss.exe
   then starts it with `--after-update` (no console, `wants_console`) and
   leaves as «Выход» does, so the proxy is put back first; the new copy
   waits up to 30 s for the window's claim (rule 24) and deletes the `.old`
-  as it starts (`forget_the_old`). A folder the user cannot write
+  as it starts (`forget_the_old`), telling Explorer then to draw the
+  file's icon again (`refresh_icons`, `SHChangeNotify`): it keeps icons
+  by path, and the desktop shortcut kept 0.5.22's after the update to
+  0.5.23 brought a new one. A folder the user cannot write
   (Program Files) is said in words. **Linux** shows the version, its notes
   and «Страница релиза»: a `.deb` is apt's, and a replaced binary loses
   its `setcap`. **Android**: the engine fetches the APK into
@@ -875,7 +878,11 @@ These cost the most time on this project. None of them announce themselves.
   makes each a class, `.ach-pic-<name>`, in `STYLES`; Gradle copies them
   as `ach_<name>.webp`. Petting the rail's cat and touching the bunny in
   the cup count too (`Event::Pet`), as does a QR code read — counted when
-  read, whether or not its link was then taken.
+  read, whether or not its link was then taken. What the profile already
+  holds counts as the engine starts (`Achievements::already`), and a
+  subscription's servers open «Первый сервер» when its list is applied
+  (`has_servers`): 0.5.23's first day, the user had subscriptions and
+  servers from before, and «Подписка» stayed shut.
 - **The profile belongs to bliss, the way v2rayN's config belongs to v2rayN.**
   Every change is made in the window and written by `profile_file::Store::save`:
   the whole profile, serialised beside the file and renamed over it, after

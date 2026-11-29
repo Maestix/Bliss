@@ -395,6 +395,7 @@ pub fn forget_the_old() {
     if let Ok(exe) = std::env::current_exe() {
         let old = old_beside(&exe);
         if old.exists() {
+            refresh_icons(&exe);
             match std::fs::remove_file(&old) {
                 Ok(()) => tracing::info!("update: the version before it is gone"),
                 Err(e) => tracing::debug!("update: {} stays for now: {e}", old.display()),
@@ -402,6 +403,45 @@ pub fn forget_the_old() {
         }
     }
 }
+
+/// Have Explorer draw this file's icon again. It keeps a picture of every
+/// icon it has drawn, by path, so a desktop shortcut to `bliss.exe` went on
+/// showing the old icon after an update put a file with a new one at the
+/// same path — the user found it so with 0.5.23. Once per update, as the new
+/// copy first starts.
+#[cfg(windows)]
+fn refresh_icons(exe: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::UI::Shell::{
+        SHCNE_ASSOCCHANGED, SHCNE_UPDATEITEM, SHCNF_FLUSHNOWAIT, SHCNF_IDLIST, SHCNF_PATHW,
+        SHChangeNotify,
+    };
+    let wide: Vec<u16> = exe
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: a NUL-terminated path that outlives both calls, and no second
+    // item; the second call takes no items at all.
+    unsafe {
+        SHChangeNotify(
+            SHCNE_UPDATEITEM,
+            SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
+            Some(wide.as_ptr().cast()),
+            None,
+        );
+        SHChangeNotify(
+            SHCNE_ASSOCCHANGED,
+            SHCNF_IDLIST | SHCNF_FLUSHNOWAIT,
+            None,
+            None,
+        );
+    }
+    tracing::info!("update: Explorer asked to draw the new icon");
+}
+
+#[cfg(not(windows))]
+fn refresh_icons(_exe: &Path) {}
 
 #[cfg(test)]
 mod tests {

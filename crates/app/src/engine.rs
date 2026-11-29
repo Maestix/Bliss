@@ -1153,9 +1153,12 @@ async fn drive(
     // An engine update under way, and whether the tunnel was up before it.
     let mut engine_updating: Option<bool> = None;
     let mut counting = Counting::new(&setup.work_dir, &tracker);
-    if !setup.servers.is_empty() {
-        let _ = counting.book.has_servers();
-    }
+    // What the profile held before the achievements existed counts.
+    let opened = counting.book.already(
+        !setup.servers.is_empty(),
+        !setup.profile.subscriptions.is_empty(),
+    );
+    counting.publish(opened, &frames, &mut toaster);
     frames.send_modify(|f| f.achievements = Arc::new(counting.book.view()));
     crate::updates::forget_the_old();
     frames.send_modify(|f| {
