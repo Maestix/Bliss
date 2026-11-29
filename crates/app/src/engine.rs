@@ -230,7 +230,9 @@ pub struct Frame {
     /// The answer to the server form's last save.
     pub saved: Option<Added>,
     /// Every achievement, as its screen shows it (`crate::achievements`).
-    pub achievements: Vec<crate::achievements::Item>,
+    /// Shared: the frame is copied twice a second into every component it
+    /// is handed to, and the list changes far less often.
+    pub achievements: Arc<Vec<crate::achievements::Item>>,
 }
 
 /// A server's or a subscription's card: what it is, field by field, and its
@@ -1151,7 +1153,7 @@ async fn drive(
     // An engine update under way, and whether the tunnel was up before it.
     let mut engine_updating: Option<bool> = None;
     let mut counting = Counting::new(&setup.work_dir, &tracker);
-    frames.send_modify(|f| f.achievements = counting.book.view());
+    frames.send_modify(|f| f.achievements = Arc::new(counting.book.view()));
     crate::updates::forget_the_old();
     frames.send_modify(|f| {
         f.update.installs = crate::updates::Platform::this_desktop().installs();
@@ -3670,8 +3672,8 @@ impl Counting {
         }
         let view = self.book.view();
         frames.send_modify(|f| {
-            if f.achievements != view {
-                f.achievements = view;
+            if *f.achievements != view {
+                f.achievements = Arc::new(view);
             }
         });
     }

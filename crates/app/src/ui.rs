@@ -8088,7 +8088,7 @@ fn date(unix: i64) -> Option<String> {
 /// Every achievement as a card: its picture, what it is for, and how far
 /// along — the opened ones first, in colour, with the day they opened.
 #[component]
-fn Achievements(items: Vec<crate::achievements::Item>) -> Element {
+fn Achievements(items: std::sync::Arc<Vec<crate::achievements::Item>>) -> Element {
     let opened = items.iter().filter(|a| a.got.is_some()).count();
     let total = items.len();
     rsx! {
@@ -8103,7 +8103,7 @@ fn Achievements(items: Vec<crate::achievements::Item>) -> Element {
             }
             div { style: "{SCROLL_COLUMN}",
                 div { class: "ach-grid",
-                    for item in items {
+                    for item in items.iter() {
                         AchievementCard { key: "{item.id}", item: item.clone() }
                     }
                 }

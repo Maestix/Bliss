@@ -848,8 +848,18 @@ These cost the most time on this project. None of them announce themselves.
   «Ачивки», the phone's fifth tab), each device its own counts, and no
   network for them. The file holds numbers only — bytes, seconds, how many
   of a thing, the days the tunnel came up — never a server, site or
-  address; it is written at once on an unlock and otherwise once a minute
-  at most, and an unreadable one is left where it lies. Each engine says
+  address; it is written at once on an unlock and as bliss leaves, and
+  otherwise every five minutes at most (`SAVE_EVERY`) — the seconds grow
+  on every tick while the tunnel is up, so that is how often the disk is
+  touched — and an unreadable one is left where it lies. Measured
+  (`what_a_tick_costs`, ignored, release): a desktop tick with its two
+  views about 7 µs, twice a second; the phone's list as JSON about 9 µs
+  and 3.4 KB, sent only when it changes, which the bar's whole percents
+  keep rare. The phone adds no timer of its own: it counts on the
+  numbers' tick (only while a screen is open), on the half-hourly tick
+  that was already there, and on events, so it wakes for nothing new. The
+  desktop's frame holds the list in an `Arc`, since the frame is copied
+  into every component twice a second. Each engine says
   what happened (`Event`): the desktop from its handlers and its tick,
   where a change of state is a connection or a failure and the tracker's
   totals and its count of refused connections (`Tracker::blocked`) are

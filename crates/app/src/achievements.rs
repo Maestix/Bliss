@@ -25,8 +25,10 @@ const MAX_FILE: u64 = 64 * 1024;
 const MAX_GOT: usize = 64;
 
 /// How often the counters are written while they only grow; an unlock is
-/// written at once.
-const SAVE_EVERY: Duration = Duration::from_secs(60);
+/// written at once, and so is everything as bliss leaves (`flush`). While
+/// the tunnel is up the seconds grow on every tick, so this is how often the
+/// disk is touched for as long as it runs; a crash loses this much at most.
+const SAVE_EVERY: Duration = Duration::from_secs(5 * 60);
 
 /// What happened, as an engine reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -344,7 +346,7 @@ pub struct Item {
     pub text: String,
     /// When it opened, in seconds since 1970; None while it is closed.
     pub got: Option<i64>,
-    /// How far along, in thousandths, for a bar.
+    /// How far along, in thousandths, for a bar; moves in whole percents.
     pub permille: u32,
     /// "4,2 из 10 ГБ"; empty for a thing done once.
     pub progress: String,
@@ -485,7 +487,10 @@ impl Achievements {
                     title: def.title.to_owned(),
                     text: def.text.to_owned(),
                     got: self.saved.got.get(def.id).copied(),
-                    permille: (have.saturating_mul(1000) / def.need.max(1)) as u32,
+                    // In whole percents: the phone is sent the list again
+                    // whenever it changes, and a bar moving every megabyte
+                    // would have it sent every second through a download.
+                    permille: (have.saturating_mul(100) / def.need.max(1) * 10) as u32,
                     progress: progress(def, have),
                 }
             })
@@ -646,5 +651,42 @@ mod tests {
         assert_eq!(progress(day, 13 * HOUR + 59), "13 из 24 ч");
         let server = LIST.iter().find(|d| d.id == "server").unwrap();
         assert_eq!(progress(server, 0), "");
+    }
+}
+
+#[cfg(test)]
+mod cost {
+    use super::*;
+
+    /// What a tick costs: the desktop does this twice a second, the phone
+    /// once a second while a screen is open. Ignored: a measurement.
+    #[test]
+    #[ignore]
+    fn what_a_tick_costs() {
+        let dir = std::env::temp_dir().join(format!("bliss-ach-cost-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut book = Achievements::load(&dir, Platform::Desktop);
+        let n = 100_000u64;
+        let start = Instant::now();
+        for i in 0..n {
+            let before = book.view();
+            book.tick(1_000_000, i % 2, Some(i / 2));
+            let after = book.view();
+            std::hint::black_box(before == after);
+        }
+        let desk = start.elapsed() / n as u32;
+        let start = Instant::now();
+        for _ in 0..n {
+            std::hint::black_box(serde_json::to_value(book.view()).unwrap());
+        }
+        let phone = start.elapsed() / n as u32;
+        let bytes = serde_json::to_vec(&book.view()).unwrap().len();
+        let file = std::fs::metadata(dir.join(FILE))
+            .map(|m| m.len())
+            .unwrap_or(0);
+        println!(
+            "desktop tick: {desk:?}; phone view as JSON: {phone:?}, {bytes} bytes; file {file} bytes"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
