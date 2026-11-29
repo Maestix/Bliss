@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 
-enum class Tab(val label: String) { Home("Главная"), Servers("Серверы"), Rules("Правила"), Settings("Настройки") }
+enum class Tab(val label: String) { Home("Главная"), Servers("Серверы"), Rules("Правила"), Achievements("Ачивки"), Settings("Настройки") }
 
 /** Sheets over the tabs: one at a time. */
 sealed interface Sheet {
@@ -242,6 +242,7 @@ fun App(
                             Tab.Servers -> Servers(frame, c = c, add = { sheet = Sheet.Add() },
                                 menu = { sheet = Sheet.ServerMenu(it) }, group = { sheet = Sheet.Group(it) })
                             Tab.Rules -> Rules(frame, c = c, open = { sheet = it })
+                            Tab.Achievements -> Achievements(frame)
                             Tab.Settings -> Settings(frame, c = c, openTraffic = { traffic = true },
                                 openNetwork = { id, name -> sheet = Sheet.Network(id, name) })
                         }
@@ -262,7 +263,7 @@ fun App(
                 edit = { key, form -> sheet = Sheet.Form(key, form.toString()) })
             is Sheet.Form -> FormSheet(frame, org.json.JSONObject(s.start), s.key, c = c, close = { sheet = null })
             is Sheet.Network -> NetworkSheet(frame, s.id, s.name, c = c, close = { sheet = null })
-            Sheet.Scan -> Scanner(back = { sheet = Sheet.Add() }, found = { c("import", "text" to it); sheet = null })
+            Sheet.Scan -> Scanner(back = { sheet = Sheet.Add() }, found = { c("achieve", "what" to "qr"); c("import", "text" to it); sheet = null })
             is Sheet.ServerMenu -> ServerMenu(frame, s.index, c = c, close = { sheet = null }, card = { sheet = Sheet.Card })
             is Sheet.Group -> GroupMenu(frame, s.id, c = c, close = { sheet = null }, card = { sheet = Sheet.Card })
             Sheet.Permission -> PermissionSheet(close = { sheet = null }, go = { sheet = null; connect(true) })
@@ -277,7 +278,7 @@ fun App(
 fun NavBar(tab: Tab, pick: (Tab) -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(C.Surface.copy(alpha = 0.97f)).navigationBarsPadding()
-            .height(72.dp).padding(horizontal = 4.dp, vertical = 8.dp),
+            .height(72.dp).padding(horizontal = 2.dp, vertical = 8.dp),
     ) {
         for (t in Tab.entries) {
             val on = t == tab
@@ -285,6 +286,7 @@ fun NavBar(tab: Tab, pick: (Tab) -> Unit) {
                 Tab.Home -> if (on) Icons.HeartFilled else Icons.Heart
                 Tab.Servers -> Icons.Globe
                 Tab.Rules -> Icons.Split
+                Tab.Achievements -> if (on) Icons.StarFilled else Icons.Star
                 Tab.Settings -> Icons.Gear
             }
             Column(
@@ -297,7 +299,9 @@ fun NavBar(tab: Tab, pick: (Tab) -> Unit) {
                         .background(if (on) C.Accent.copy(alpha = 0.14f) else Color.Transparent),
                     contentAlignment = Alignment.Center,
                 ) { Ico(icon, if (on) C.Accent else C.N400) }
-                Text(t.label, style = T.tiny.copy(fontSize = 11.5.sp, color = if (on) C.Accent else C.N400))
+                // Five tabs to 393dp: «Настройки» at 11.5sp was cut at its last letter.
+                Text(t.label, maxLines = 1, softWrap = false,
+                    style = T.tiny.copy(fontSize = 10.5.sp, color = if (on) C.Accent else C.N400))
             }
         }
     }

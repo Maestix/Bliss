@@ -112,6 +112,65 @@ const FONT_URL: &str = "url(comfortaa.woff2)";
 const FLAGS: &[u8] = include_bytes!("../assets/noto-flags.woff2");
 const FLAGS_URL: &str = "url(noto-flags.woff2)";
 
+/// The achievements' pictures (`crate::achievements`), each a class of its
+/// own in `STYLES`: `.ach-pic-<name>`.
+const ACHIEVEMENT_PICTURES: &[(&str, &[u8])] = &[
+    ("bell", include_bytes!("../assets/achievements/bell.webp")),
+    ("bow", include_bytes!("../assets/achievements/bow.webp")),
+    (
+        "cat_head",
+        include_bytes!("../assets/achievements/cat_head.webp"),
+    ),
+    (
+        "cat_moon",
+        include_bytes!("../assets/achievements/cat_moon.webp"),
+    ),
+    (
+        "cloud_heart",
+        include_bytes!("../assets/achievements/cloud_heart.webp"),
+    ),
+    (
+        "crying",
+        include_bytes!("../assets/achievements/crying.webp"),
+    ),
+    ("cup", include_bytes!("../assets/achievements/cup.webp")),
+    (
+        "headphones",
+        include_bytes!("../assets/achievements/headphones.webp"),
+    ),
+    ("heart", include_bytes!("../assets/achievements/heart.webp")),
+    (
+        "heart_plaid",
+        include_bytes!("../assets/achievements/heart_plaid.webp"),
+    ),
+    (
+        "heart_planet",
+        include_bytes!("../assets/achievements/heart_planet.webp"),
+    ),
+    ("lying", include_bytes!("../assets/achievements/lying.webp")),
+    (
+        "moon_star",
+        include_bytes!("../assets/achievements/moon_star.webp"),
+    ),
+    ("no", include_bytes!("../assets/achievements/no.webp")),
+    ("paw", include_bytes!("../assets/achievements/paw.webp")),
+    ("peek", include_bytes!("../assets/achievements/peek.webp")),
+    (
+        "planet",
+        include_bytes!("../assets/achievements/planet.webp"),
+    ),
+    (
+        "question",
+        include_bytes!("../assets/achievements/question.webp"),
+    ),
+    ("scarf", include_bytes!("../assets/achievements/scarf.webp")),
+    ("sleep", include_bytes!("../assets/achievements/sleep.webp")),
+    (
+        "teacup",
+        include_bytes!("../assets/achievements/teacup.webp"),
+    ),
+];
+
 /// A `url(...)` holding the file's bytes, so the file ships inside bliss.exe
 /// the way the stylesheets do instead of having to sit next to it.
 fn data_url(mime: &str, bytes: &[u8]) -> String {
@@ -127,6 +186,15 @@ static STYLES: LazyLock<String> = LazyLock::new(|| {
         .replace(RAIL_CAT_URL, &data_url("image/jpeg", RAIL_CAT))
         .replace(TRAY_BUNNY_URL, &data_url("image/jpeg", TRAY_BUNNY))
         .replace(MARK_URL, &data_url("image/png", MARK))
+        + &ACHIEVEMENT_PICTURES
+            .iter()
+            .map(|(name, bytes)| {
+                format!(
+                    ".ach-pic-{name} {{ background-image: {} }}\n",
+                    data_url("image/webp", bytes)
+                )
+            })
+            .collect::<String>()
 });
 
 /// theme.css with the font inlined. Nothing is fetched: the window opens before
@@ -1367,6 +1435,7 @@ enum Screen {
     Traffic,
     Subscriptions,
     Routing,
+    Achievements,
     Settings,
 }
 
@@ -1378,6 +1447,7 @@ impl Screen {
             Self::Traffic => "traffic",
             Self::Subscriptions => "subscriptions",
             Self::Routing => "routing",
+            Self::Achievements => "achievements",
             Self::Settings => "settings",
         }
     }
@@ -1596,6 +1666,11 @@ fn App() -> Element {
                                 Routing { frame: frame.clone() }
                             }
                         },
+                        Screen::Achievements => rsx! {
+                            div { key: "{key}", class: "screen", style: SCREEN,
+                                Achievements { items: frame.achievements.clone() }
+                            }
+                        },
                         Screen::Settings => rsx! {
                             div { key: "{key}", class: "screen", style: SCREEN,
                                 Settings { frame: frame.clone() }
@@ -1738,6 +1813,7 @@ fn WindowButton(kind: &'static str, onclick: EventHandler<MouseEvent>) -> Elemen
 /// the point where an icon rail stays guessable.
 #[component]
 fn Sidebar(screen: Signal<Screen>, frame: Frame) -> Element {
+    let controller = use_context::<Controller>();
     let window = dioxus::desktop::use_window();
     let here = screen();
     let on_connection = here == Screen::Connection;
@@ -1818,6 +1894,16 @@ fn Sidebar(screen: Signal<Screen>, frame: Frame) -> Element {
                 },
             }
             NavItem {
+                label: "Ачивки",
+                count: frame.achievements.iter().filter(|a| a.got.is_some()).count(),
+                active: here == Screen::Achievements,
+                enabled: true,
+                onclick: move |_| screen.set(Screen::Achievements),
+                icon: rsx! {
+                    crate::icons::Star { size: 18, color: nav_tint(here == Screen::Achievements, true), filled: false }
+                },
+            }
+            NavItem {
                 label: "Настройки",
                 active: here == Screen::Settings,
                 enabled: true,
@@ -1830,7 +1916,14 @@ fn Sidebar(screen: Signal<Screen>, frame: Frame) -> Element {
             // A cat asleep on the clouds, in the room the navigation leaves above
             // the engine: `.rail-cat` in app.css, the first thing to give way in a
             // short window.
-            div { class: "rail-cat" }
+            div {
+                class: "rail-cat",
+                // Petted, it counts: «Кис-кис» in the achievements.
+                onclick: {
+                    let controller = controller.clone();
+                    move |_| controller.send(Command::Achieve(crate::achievements::Event::Pet))
+                },
+            }
 
             div {
                 // A faint tint rather than the surface colour: the rail is that
@@ -2552,6 +2645,7 @@ fn ImportForm(
     manual: bool,
 ) -> Element {
     let controller = use_context::<Controller>();
+    let qr_controller = controller.clone();
     let mut link = use_signal(String::new);
     let seen = use_hook(|| frame.added.as_ref().map(|added| added.attempt));
     let fresh = frame
@@ -2585,9 +2679,11 @@ fn ImportForm(
     let mut from_picture = use_signal(|| None::<String>);
     let read_picture = {
         let submit = submit.clone();
+        let controller = qr_controller;
         move |e: FormEvent| {
             let files = e.files();
             let submit = submit.clone();
+            let controller = controller.clone();
             spawn(async move {
                 let Some(file) = files.first() else { return };
                 let read = match file.read_bytes().await {
@@ -2598,6 +2694,7 @@ fn ImportForm(
                     Ok(text) => {
                         from_picture.set(None);
                         link.set(text.clone());
+                        controller.send(Command::Achieve(crate::achievements::Event::ServerByQr));
                         submit(text);
                     }
                     Err(why) => from_picture.set(Some(why)),
@@ -7984,6 +8081,63 @@ fn date(unix: i64) -> Option<String> {
         .ok()?
         .to_zoned(jiff::tz::TimeZone::system());
     Some(zoned.strftime("%d.%m.%Y").to_string())
+}
+
+// --- screen: achievements -------------------------------------------------------
+
+/// Every achievement as a card: its picture, what it is for, and how far
+/// along — the opened ones first, in colour, with the day they opened.
+#[component]
+fn Achievements(items: Vec<crate::achievements::Item>) -> Element {
+    let opened = items.iter().filter(|a| a.got.is_some()).count();
+    let total = items.len();
+    rsx! {
+        div {
+            style: "flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;\
+                    padding:18px 20px 18px 12px",
+            div { style: "{SCREEN_HEAD}",
+                h4 { style: "margin:0;font-size:21px;white-space:nowrap;flex:none", "Ачивки" }
+                span { style: "font-size:13.5px;color:var(--color-neutral-500);white-space:nowrap",
+                    "{opened} из {total}"
+                }
+            }
+            div { style: "{SCROLL_COLUMN}",
+                div { class: "ach-grid",
+                    for item in items {
+                        AchievementCard { key: "{item.id}", item: item.clone() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn AchievementCard(item: crate::achievements::Item) -> Element {
+    let class = if item.got.is_some() {
+        "ach"
+    } else {
+        "ach locked"
+    };
+    let when = item.got.and_then(date);
+    let width = format!("{}%", f64::from(item.permille) / 10.0);
+    rsx! {
+        div { class: "{class}",
+            div { class: "ach-pic ach-pic-{item.picture}" }
+            div { class: "ach-words",
+                span { class: "ach-title", "{item.title}" }
+                span { class: "ach-text", "{item.text}" }
+                if let Some(when) = when {
+                    span { class: "ach-when", "{when}" }
+                } else if !item.progress.is_empty() {
+                    div { class: "ach-bar",
+                        div { style: "height:100%;width:{width}" }
+                    }
+                    span { class: "ach-when", "{item.progress}" }
+                }
+            }
+        }
+    }
 }
 
 // --- screen: settings -----------------------------------------------------------

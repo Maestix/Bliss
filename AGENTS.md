@@ -120,7 +120,8 @@ Runtime paths on Windows:
 - work dir: `%LOCALAPPDATA%\bliss\data` — `xray.exe`, `geoip.dat`,
   `geosite.dat`, `xray.json`, `bliss.log`, `system-proxy-backup.txt`,
   `selected` (the server in use, by key), `geo-updated` (when bliss itself
-  last fetched the rule sets), and
+  last fetched the rule sets), `achievements.json` (the achievements'
+  counters), and
   `openvpn\`: `profile.ovpn` while OpenVPN starts, and OpenVPN's own
   `openvpn.log`, written over at every start
 - default ports: inbound SOCKS 10808, HTTP 10809; xray bridge 11080
@@ -592,7 +593,9 @@ These cost the most time on this project. None of them announce themselves.
   reads keeps what was read) and the commands a screen holds while the
   tunnel's process starts (32, the oldest dropped, `EngineClient`), and
   the networks with a rule of their own (32, `MAX_NETWORKS`), and the
-  servers with a star (256, `MAX_FAVORITES`, the oldest dropped).
+  servers with a star (256, `MAX_FAVORITES`, the oldest dropped). The
+  achievements' file is read up to 64 KB and keeps 64 opened ones at most
+  (`MAX_FILE`, `MAX_GOT`, `the_file_is_capped`).
 - **bliss.log has a cap while bliss runs, not only when it starts**: one run
   writes at most 16 MB into it (`logs::RUN_LIMIT`, a line saying so, then
   nothing; `the_file_stops_at_its_limit`), and at start a file past 2 MB is
@@ -839,6 +842,30 @@ These cost the most time on this project. None of them announce themselves.
   `bliss.example.toml` documents the format, for `bliss run <profile>`, and
   `links.rs` asserts that it parses and that its documented defaults match the
   code — change them together.
+- **Achievements are counted on the device and nowhere else**
+  (`crates/app/src/achievements.rs`, shared with the phone by `#[path]`),
+  asked for by the user on 29 November: a screen of their own (the rail's
+  «Ачивки», the phone's fifth tab), each device its own counts, and no
+  network for them. The file holds numbers only — bytes, seconds, how many
+  of a thing, the days the tunnel came up — never a server, site or
+  address; it is written at once on an unlock and otherwise once a minute
+  at most, and an unreadable one is left where it lies. Each engine says
+  what happened (`Event`): the desktop from its handlers and its tick,
+  where a change of state is a connection or a failure and the tracker's
+  totals and its count of refused connections (`Tracker::blocked`) are
+  handed over as differences; the phone the same, but its tick runs only
+  while a screen is open, so it also counts every half hour and as the
+  tunnel goes down. Bytes are everything through Bliss, direct included,
+  which is why the texts say «через Bliss» and not «через туннель». The
+  texts were written to sound like a person, as the user asked. The
+  pictures (`assets/achievements/*.webp`, 160 px) were cut from two sheets
+  of the user's by colour-to-alpha against a ground spanned by each crop's
+  borders, which on the sheets' gradients still leaves a faint haze: fine
+  on the dark grounds both programs have, not on a light one. The desktop
+  makes each a class, `.ach-pic-<name>`, in `STYLES`; Gradle copies them
+  as `ach_<name>.webp`. Petting the rail's cat and touching the bunny in
+  the cup count too (`Event::Pet`), as does a QR code read — counted when
+  read, whether or not its link was then taken.
 - **The profile belongs to bliss, the way v2rayN's config belongs to v2rayN.**
   Every change is made in the window and written by `profile_file::Store::save`:
   the whole profile, serialised beside the file and renamed over it, after

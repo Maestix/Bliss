@@ -11,6 +11,7 @@
 //! Nothing here ticks while no screen is open: the rates are sampled only
 //! while a client that draws them is connected (docs/android-stack.md, rule 2).
 
+use crate::achievements::Event;
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::os::fd::OwnedFd;
@@ -573,6 +574,11 @@ struct Engine {
     update_got: u64,
     update_apk: Option<PathBuf>,
     update_problem: Option<String>,
+    /// The achievements' book, and the tracker's bytes and refusals as it
+    /// was last told them (`count`).
+    achievements: crate::achievements::Achievements,
+    counted: (u64, u64),
+    counted_at: Instant,
     update_checked: Option<i64>,
     /// When GitHub was last asked, tap or not.
     update_asked: i64,
@@ -616,6 +622,7 @@ impl Engine {
         };
         let selected = std::fs::read_to_string(paths.selected()).ok();
         let settings = geo::Settings::load(&paths.files);
+        let files_dir = paths.files.clone();
         let mut engine = Self {
             paths,
             own,
@@ -664,6 +671,12 @@ impl Engine {
             update_got: 0,
             update_apk: None,
             update_problem: None,
+            achievements: crate::achievements::Achievements::load(
+                &files_dir,
+                crate::achievements::Platform::Android,
+            ),
+            counted: (0, 0),
+            counted_at: Instant::now(),
             update_checked: None,
             update_asked: 0,
             journals: 0,
@@ -710,9 +723,11 @@ impl Engine {
                 // then not polled at all, and the process sleeps.
                 _ = ticker.tick(), if drawn > 0 => {
                     self.sample();
+                    self.count();
                     self.publish();
                 }
                 _ = lists.tick() => {
+                    self.count();
                     self.refresh_stale();
                     self.publish();
                 }
@@ -777,6 +792,7 @@ impl Engine {
                         self.running = Some(running);
                         self.session = self.tracker.totals();
                         self.state = State::On;
+                        self.achieve(Event::Connected);
                         self.error = None;
                         self.suggest = None;
                         self.refresh_geo_if_stale();
@@ -936,7 +952,10 @@ impl Engine {
             UiCommand::DeleteGroup { id } => self.delete_group(&id),
             UiCommand::Restore => self.restore(),
             UiCommand::Ping => self.ping_all(),
-            UiCommand::Check { index: None, .. } => self.check_servers(None),
+            UiCommand::Check { index: None, .. } => {
+                self.check_servers(None);
+                self.achieve(Event::CheckedAll);
+            }
             UiCommand::Check {
                 index: Some(index),
                 key,
@@ -968,7 +987,15 @@ impl Engine {
                 self.commit_routing();
             }
             UiCommand::Preset { name } => self.apply_preset(&name),
-            UiCommand::SavePreset => self.save_preset(),
+            UiCommand::SavePreset => {
+                self.save_preset();
+                self.achieve(Event::Preset);
+            }
+            UiCommand::Achieve { what } => match what.as_str() {
+                "pet" => self.achieve(Event::Pet),
+                "qr" => self.achieve(Event::ServerByQr),
+                _ => {}
+            },
             UiCommand::Refresh { id } => match id {
                 Some(id) => self.refresh(&id),
                 None => {
@@ -1033,6 +1060,10 @@ impl Engine {
                 if ok {
                     self.card = None;
                     self.toast(&text, false, false);
+                    if key.is_none() {
+                        self.achieve(Event::ServerAdded);
+                        self.achieve(Event::ServerByHand);
+                    }
                 }
                 self.saved = Some(crate::protocol::Saved { attempt, ok, text });
             }
@@ -1246,6 +1277,7 @@ impl Engine {
     }
 
     fn disconnect(&mut self) {
+        self.count();
         self.epoch += 1;
         self.pending = None;
         if let Some(running) = self.running.take() {
@@ -1262,6 +1294,8 @@ impl Engine {
 
     fn fail(&mut self, why: String) {
         tracing::warn!("tunnel: {why}");
+        self.count();
+        self.achieve(Event::Failed);
         if let Some(running) = self.running.take() {
             running.stack.abort();
         }
@@ -1409,6 +1443,7 @@ impl Engine {
             Some(index) if self.running.is_some() => {
                 self.remember(self.profile.servers[index].link.clone());
                 self.switch();
+                self.achieve(Event::AutoSaved);
             }
             _ => {
                 self.tried.clear();
@@ -1508,6 +1543,7 @@ impl Engine {
             });
             self.save();
             self.refresh(&id);
+            self.achieve(Event::Subscription);
             return;
         }
         let found = subscription::links_in(text);
@@ -1907,6 +1943,9 @@ impl Engine {
         }
         self.commit_routing();
         self.toast("Правило сохранено", false, false);
+        if index.is_none() {
+            self.achieve(Event::Rule);
+        }
     }
 
     fn delete_rule(&mut self, index: usize) {
@@ -2606,6 +2645,52 @@ impl Engine {
 
     // --- out -----------------------------------------------------------------
 
+    /// Tell the achievements' book what happened, and say what it opened.
+    fn achieve(&mut self, event: Event) {
+        let opened = self.achievements.note(event);
+        self.opened(opened);
+    }
+
+    /// Hand the book the bytes, refusals and time since it was last told:
+    /// on every tick while a screen is open, every half hour while none is,
+    /// and as the tunnel goes down.
+    fn count(&mut self) {
+        let (up, down, _) = self.tracker.totals();
+        let (bytes, blocked) = (up + down, self.tracker.blocked());
+        let new_bytes = bytes.saturating_sub(self.counted.0);
+        let new_blocked = blocked.saturating_sub(self.counted.1);
+        self.counted = (bytes, blocked);
+        let run = self
+            .running
+            .as_ref()
+            .filter(|_| self.state == State::On)
+            .map(|r| {
+                (jiff::Timestamp::now().as_second() - r.since)
+                    .max(0)
+                    .unsigned_abs()
+            });
+        let seconds = if run.is_some() {
+            self.counted_at.elapsed().as_secs()
+        } else {
+            0
+        };
+        if seconds > 0 || run.is_none() {
+            self.counted_at = Instant::now();
+        }
+        if new_blocked > 0 {
+            self.achieve(Event::Blocked(new_blocked));
+        }
+        let opened = self.achievements.tick(new_bytes, seconds, run);
+        self.opened(opened);
+    }
+
+    fn opened(&mut self, opened: Vec<&'static str>) {
+        for title in opened {
+            tracing::info!("achievement: {title}");
+            self.toast(&format!("Ачивка: «{title}»"), false, false);
+        }
+    }
+
     fn toast(&mut self, text: &str, bad: bool, undo: bool) {
         self.toasts += 1;
         self.toast = Some(Toast {
@@ -2846,6 +2931,7 @@ impl Engine {
             wish_id: self.wishes,
             card: self.card.clone(),
             saved: self.saved.clone(),
+            achievements: self.achievements.view(),
         };
         let _ = self.frames.send(frame);
     }

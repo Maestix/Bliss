@@ -105,6 +105,7 @@ struct Totals {
     up: AtomicU64,
     down: AtomicU64,
     opened: AtomicU64,
+    blocked: AtomicU64,
 }
 
 impl Tracker {
@@ -130,6 +131,9 @@ impl Tracker {
             down: AtomicU64::new(0),
         });
         self.totals.opened.fetch_add(1, Ordering::Relaxed);
+        if route == Route::Blocked {
+            self.totals.blocked.fetch_add(1, Ordering::Relaxed);
+        }
         self.active
             .write()
             .expect("tracker lock")
@@ -176,6 +180,11 @@ impl Tracker {
         rows.sort_by_key(|c| std::cmp::Reverse(c.id));
         rows.extend(recent.iter().rev().cloned());
         rows
+    }
+
+    /// Connections a rule turned away, over the whole session.
+    pub fn blocked(&self) -> u64 {
+        self.totals.blocked.load(Ordering::Relaxed)
     }
 
     pub fn active_count(&self) -> usize {

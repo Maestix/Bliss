@@ -43,6 +43,11 @@ val pictures = tasks.register<Copy>("blissPictures") {
         rename("tray-bunny.jpg", "bunny.jpg")
         rename("bliss-mark.png", "mark.png")
     }
+    // The achievements' pictures, as ach_<name>.webp.
+    from(File(desktopAssets, "achievements")) {
+        include("*.webp")
+        rename { "ach_$it" }
+    }
     into(layout.buildDirectory.dir("generated/pictures/drawable-nodpi"))
 }
 

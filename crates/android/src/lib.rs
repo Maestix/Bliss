@@ -38,6 +38,10 @@ pub mod rule_text;
 #[path = "../../app/src/rule_sets.rs"]
 pub mod rule_sets;
 
+/// Achievements: the counters and the list, the desktop's own.
+#[path = "../../app/src/achievements.rs"]
+pub mod achievements;
+
 /// bliss's own new versions, as the desktop finds them; the APK is handed
 /// to Android's installer by the screens.
 #[path = "../../app/src/updates.rs"]

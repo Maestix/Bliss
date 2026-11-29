@@ -88,7 +88,9 @@ fun Settings(frame: Frame, c: Commands, openTraffic: () -> Unit, openNetwork: (S
                 // GPL-3.0 section 7(b): versions passed on keep this line (see NOTICE).
                 Text("Автор: Maestix · GPL-3.0", style = T.tiny.copy(fontSize = 12.5.sp))
             }
-            Image(painterResource(R.drawable.bunny), "Зайчик спит в чашке", Modifier.size(150.dp, 142.dp))
+            // Touched, it counts: «Тише, спит» in the achievements.
+            Image(painterResource(R.drawable.bunny), "Зайчик спит в чашке",
+                Modifier.size(150.dp, 142.dp).clickable(indication = null, interactionSource = null) { c("achieve", "what" to "pet") })
         }
     }
 }

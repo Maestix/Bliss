@@ -229,6 +229,8 @@ pub struct Frame {
     pub card: Option<Card>,
     /// The answer to the server form's last save.
     pub saved: Option<Added>,
+    /// Every achievement, as its screen shows it (`crate::achievements`).
+    pub achievements: Vec<crate::achievements::Item>,
 }
 
 /// A server's or a subscription's card: what it is, field by field, and its
@@ -557,6 +559,9 @@ pub enum Command {
     GeoDone(Result<(), String>),
     /// Ask GitHub for a new version of bliss now.
     UpdateCheck,
+    /// Something the window saw that counts towards an achievement: the cat
+    /// petted, a QR code read.
+    Achieve(crate::achievements::Event),
     /// Fetch the new version and put it in place (Windows).
     UpdateInstall,
     /// GitHub's answer. Only the engine sends this, to itself; `asked` when
@@ -1145,6 +1150,8 @@ async fn drive(
     let mut update_asked = 0i64;
     // An engine update under way, and whether the tunnel was up before it.
     let mut engine_updating: Option<bool> = None;
+    let mut counting = Counting::new(&setup.work_dir, &tracker);
+    frames.send_modify(|f| f.achievements = counting.book.view());
     crate::updates::forget_the_old();
     frames.send_modify(|f| {
         f.update.installs = crate::updates::Platform::this_desktop().installs();
@@ -1263,7 +1270,11 @@ async fn drive(
                         }
                     }
                     Command::PingAll => sweep_servers(&setup, &frames, &probes, &checks),
-                    Command::CheckAll => check_servers(&setup, false, &frames, &checks),
+                    Command::CheckAll => {
+                        check_servers(&setup, false, &frames, &checks);
+                        counting.note(Event::CheckedAll, &frames, &mut toaster);
+                    }
+                    Command::Achieve(event) => counting.note(event, &frames, &mut toaster),
                     Command::Check(text) => {
                         let answer = check_target(&rules.router, &text);
                         frames.send_modify(|f| f.check = answer);
@@ -1284,11 +1295,16 @@ async fn drive(
                             commit_routing(next, &mut store, &mut setup, &mut rules, running.as_ref(), &frames)
                         });
                         match saved {
-                            Ok(()) => toaster.show(
-                                &frames,
-                                if at.is_some() { "Правило сохранено" } else { "Правило добавлено" },
-                                false,
-                            ),
+                            Ok(()) => {
+                                toaster.show(
+                                    &frames,
+                                    if at.is_some() { "Правило сохранено" } else { "Правило добавлено" },
+                                    false,
+                                );
+                                if at.is_none() {
+                                    counting.note(Event::Rule, &frames, &mut toaster);
+                                }
+                            }
                             Err(e) => toaster.show(&frames, format!("правило не сохранилось: {e}"), true),
                         }
                     }
@@ -1357,7 +1373,10 @@ async fn drive(
                                 .map(|()| (created, name))
                         });
                         match saved {
-                            Ok((true, name)) => toaster.show(&frames, format!("Пресет «{name}» сохранён"), false),
+                            Ok((true, name)) => {
+                                toaster.show(&frames, format!("Пресет «{name}» сохранён"), false);
+                                counting.note(Event::Preset, &frames, &mut toaster);
+                            }
                             Ok((false, name)) => toaster.show(&frames, format!("Пресет «{name}» обновлён"), false),
                             Err(e) => toaster.show(&frames, format!("пресет не сохранился: {e}"), true),
                         }
@@ -1449,6 +1468,7 @@ async fn drive(
                                     fetching.insert(added.id.clone());
                                     fetch_subscription(added.id, added.url, via(running.as_ref()), true, own.clone());
                                     publish_subscriptions(&frames, &setup.profile, &fetching, &problems);
+                                    counting.pending.push(Event::Subscription);
                                     format!("Подписка «{}» добавлена, загружаю список…", added.name)
                                 })
                         } else {
@@ -1463,6 +1483,7 @@ async fn drive(
                                     forget_problem(&mut setup, &frames);
                                     reload_servers(&mut setup, &mut selected, was, &frames);
                                     servers_came = true;
+                                    counting.pending.push(Event::ServerAdded);
                                     imported.summary()
                                 })
                         };
@@ -1490,6 +1511,7 @@ async fn drive(
                                 Err(why) => toaster.show(&frames, why, true),
                             }
                         }
+                        counting.settle(&frames, &mut toaster);
                         if servers_came {
                             sweep_servers(&setup, &frames, &probes, &checks);
                             // The first server is what the window was waiting
@@ -1928,6 +1950,10 @@ async fn drive(
                                     f.card = None;
                                 });
                                 toaster.show(&frames, text, false);
+                                if editing.is_none() {
+                                    counting.note(Event::ServerAdded, &frames, &mut toaster);
+                                    counting.note(Event::ServerByHand, &frames, &mut toaster);
+                                }
                                 sweep_servers(&setup, &frames, &probes, &checks);
                                 if lost || edited_in_use {
                                     follow_selection(&mut running, &setup, selected, wiring(&tracker, &rules.router, &vpn.way, &frames, &own), proxy, &system_proxy)
@@ -2364,6 +2390,7 @@ async fn drive(
                     engine_seen = None;
                 }
                 publish(&frames, &tracker, &mut last, running.as_ref(), table);
+                counting.tick(&tracker, running.as_ref().map(|r| r.since.elapsed()), &frames, &mut toaster);
                 toaster.expire(&frames);
             }
             _ = refresher.tick() => {
@@ -2397,6 +2424,7 @@ async fn drive(
         }
     }
 
+    counting.book.flush();
     if let Some(parts) = running.take() {
         parts.stop().await;
     }
@@ -3545,6 +3573,110 @@ fn refreshed_text(refreshed: &crate::profile_file::Refreshed) -> String {
 }
 
 /// Short lines about what the last action did, taken down after a while.
+/// The achievements' book and what the engine last told it, so each tick
+/// hands it only what happened since.
+struct Counting {
+    book: crate::achievements::Achievements,
+    bytes: u64,
+    blocked: u64,
+    at: Instant,
+    /// Whether the tunnel was up, and whether it had failed, at the last tick:
+    /// a change is a connection, or a failure.
+    up: bool,
+    failed: bool,
+    /// Events from a handler that toasts its own answer first.
+    pending: Vec<Event>,
+}
+
+use crate::achievements::Event;
+
+impl Counting {
+    fn new(work_dir: &Path, tracker: &Tracker) -> Self {
+        let (up, down, _) = tracker.totals();
+        Self {
+            book: crate::achievements::Achievements::load(
+                work_dir,
+                crate::achievements::Platform::Desktop,
+            ),
+            bytes: up + down,
+            blocked: tracker.blocked(),
+            at: Instant::now(),
+            up: false,
+            failed: false,
+            pending: Vec::new(),
+        }
+    }
+
+    fn note(&mut self, event: Event, frames: &watch::Sender<Frame>, toaster: &mut Toaster) {
+        let opened = self.book.note(event);
+        self.publish(opened, frames, toaster);
+    }
+
+    fn settle(&mut self, frames: &watch::Sender<Frame>, toaster: &mut Toaster) {
+        for event in std::mem::take(&mut self.pending) {
+            self.note(event, frames, toaster);
+        }
+    }
+
+    fn tick(
+        &mut self,
+        tracker: &Tracker,
+        run: Option<Duration>,
+        frames: &watch::Sender<Frame>,
+        toaster: &mut Toaster,
+    ) {
+        let failed = frames.borrow().state == State::Failed;
+        if run.is_some() && !self.up {
+            self.note(Event::Connected, frames, toaster);
+        }
+        if failed && !self.failed {
+            self.note(Event::Failed, frames, toaster);
+        }
+        self.up = run.is_some();
+        self.failed = failed;
+
+        let (up, down, _) = tracker.totals();
+        let bytes = (up + down).saturating_sub(self.bytes);
+        self.bytes = up + down;
+        let blocked = tracker.blocked().saturating_sub(self.blocked);
+        self.blocked = tracker.blocked();
+        if blocked > 0 {
+            self.note(Event::Blocked(blocked), frames, toaster);
+        }
+        let seconds = if run.is_some() {
+            self.at.elapsed().as_secs()
+        } else {
+            0
+        };
+        if seconds > 0 || run.is_none() {
+            self.at = Instant::now();
+        }
+        let before = self.book.view();
+        let opened = self.book.tick(bytes, seconds, run.map(|r| r.as_secs()));
+        if !opened.is_empty() || before != self.book.view() {
+            self.publish(opened, frames, toaster);
+        }
+    }
+
+    fn publish(
+        &mut self,
+        opened: Vec<&'static str>,
+        frames: &watch::Sender<Frame>,
+        toaster: &mut Toaster,
+    ) {
+        for title in &opened {
+            tracing::info!("achievement: {title}");
+            toaster.show(frames, format!("Ачивка: «{title}»"), false);
+        }
+        let view = self.book.view();
+        frames.send_modify(|f| {
+            if f.achievements != view {
+                f.achievements = view;
+            }
+        });
+    }
+}
+
 #[derive(Default)]
 struct Toaster {
     shown: u64,

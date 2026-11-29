@@ -57,6 +57,8 @@ data class Frame(
     val card: CardView? = null,
     /** The answer to the server form's last save. */
     val saved: Saved? = null,
+    /** Every achievement, counted on this phone. */
+    val achievements: List<Achievement> = emptyList(),
     /** Not from the engine: whether the socket is up at all. */
     val connected: Boolean = false,
 )
@@ -215,6 +217,10 @@ fun applyPatch(prev: Frame, o: JSONObject): Frame {
                     it.optString("link"), it.str("key"), it.optBoolean("manual"), it.optJSONObject("form"))
             })
             "saved" -> f.copy(saved = o.optJSONObject(key)?.let { Saved(it.optLong("attempt"), it.optBoolean("ok"), it.optString("text")) })
+            "achievements" -> f.copy(achievements = o.optJSONArray(key).map {
+                Achievement(it.getString("id"), it.getString("picture"), it.getString("title"), it.getString("text"),
+                    it.long("got"), it.optInt("permille"), it.optString("progress"))
+            })
             else -> f
         }
     }

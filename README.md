@@ -33,19 +33,21 @@
 - Рабочий VPN рядом с туннелем: bliss берёт `.ovpn` из офиса и запускает официальный OpenVPN, но пускает через него только то, что вы отправили правилами. Остальной трафик и DNS остаются как были.
 - Гео-файлы можно взять из трёх источников (Loyalsoldier, runetfreedom, v2fly), они обновляются раз в неделю.
 - Запуск вместе с системой, по желанию сразу свёрнутым в трей.
+- Ачивки с зайчиками: за первый гигабайт, сутки без разрывов, ночное подключение и ещё два десятка мелочей. Считаются на самом устройстве, в интернет ради них Bliss не ходит.
 
 <p align="center">
   <img src="docs/screenshots/routing.webp" width="49%" alt="Правила маршрутизации">
   <img src="docs/screenshots/settings.webp" width="49%" alt="Настройки и «О программе»">
 </p>
 
-На Android то же самое: главный экран, серверы, правила и настройки.
+На Android то же самое: главный экран, серверы, правила, ачивки и настройки.
 
 <p align="center">
-  <img src="docs/screenshots/android-home.webp" width="24%" alt="Android: подключено, трафик и пресеты">
-  <img src="docs/screenshots/android-servers.webp" width="24%" alt="Android: список серверов с откликом">
-  <img src="docs/screenshots/android-rules.webp" width="24%" alt="Android: правила маршрутизации">
-  <img src="docs/screenshots/android-settings.webp" width="24%" alt="Android: настройки">
+  <img src="docs/screenshots/android-home.webp" width="19%" alt="Android: подключено, трафик и пресеты">
+  <img src="docs/screenshots/android-servers.webp" width="19%" alt="Android: список серверов с откликом">
+  <img src="docs/screenshots/android-rules.webp" width="19%" alt="Android: правила маршрутизации">
+  <img src="docs/screenshots/android-achievements.webp" width="19%" alt="Android: ачивки">
+  <img src="docs/screenshots/android-settings.webp" width="19%" alt="Android: настройки">
 </p>
 
 *Серверы на скриншотах выдуманные: их адреса принадлежат публичным DNS, чтобы было что пинговать. Трафик на скриншотах Android тоже придуман.*

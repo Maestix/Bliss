@@ -66,6 +66,15 @@ class Screenshots {
         (420_000 + wave * 900_000 + burst).toLong()
     }
 
+    private val achievements = listOf(
+        Achievement("gb1", "peek", "Первый гигабайт", "Гигабайт через Bliss.", 1_795_400_000, 1000, ""),
+        Achievement("subscription", "bell", "Подписка", "Подписаться на список: серверы будут приходить сами.", 1_795_200_000, 1000, ""),
+        Achievement("server", "heart", "Первый сервер", "Добавить сервер. С него всё и начинается.", 1_795_000_000, 1000, ""),
+        Achievement("gb10", "headphones", "Десятка", "10 ГБ. Видео, музыка, обновления.", null, 420, "4,2 из 10 ГБ"),
+        Achievement("day", "sleep", "Сутки", "24 часа подряд, ни разу не отключаясь.", null, 580, "13 из 24 ч"),
+        Achievement("night", "moon_star", "Сова", "Подключиться между двумя и пятью ночи.", null, 0, ""),
+    )
+
     private val frame = Frame(
         state = "on",
         since = System.currentTimeMillis() - (1 * 3600 + 23 * 60 + 47) * 1000L,
@@ -93,6 +102,7 @@ class Screenshots {
         ),
         update = UpdateView(checked = System.currentTimeMillis() / 1000 - 3 * 3600),
         network = NetView("wifi:Дом", "Дом", "on", "Дом", own = true),
+        achievements = achievements,
         connected = true,
     )
 
@@ -134,6 +144,14 @@ class Screenshots {
         }
         compose.onNodeWithText("Список правил").performClick()
         shot("rules")
+    }
+
+    @Test
+    fun achievements() {
+        compose.setContent {
+            Screen(Tab.Achievements) { Achievements(frame) }
+        }
+        shot("achievements")
     }
 
     @Test

@@ -78,6 +78,8 @@ pub struct Frame {
     pub wish_id: u64,
     /// A server's or a subscription's card, while it is open.
     pub card: Option<CardView>,
+    /// Every achievement, as its screen shows it.
+    pub achievements: Vec<crate::achievements::Item>,
     /// The answer to the server form's last save.
     pub saved: Option<Saved>,
 }
@@ -327,6 +329,11 @@ pub enum UiCommand {
         name: String,
     },
     SavePreset,
+    /// Something a screen saw that counts towards an achievement: "pet" (the
+    /// bunny in the cup), "qr" (a code read by the camera).
+    Achieve {
+        what: String,
+    },
     Refresh {
         id: Option<String>,
     },

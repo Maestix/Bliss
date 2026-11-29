@@ -168,6 +168,34 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
    - The file name in the url() below is replaced with the file's bytes, like
      the status card's scene (`STYLES` in ui.rs). Write that url() nowhere else
      in this file. */
+/* The achievements' screen: a grid of cards, each a picture beside its
+   words. A closed one is grey and dim until it opens; the pictures are
+   classes of their own, `.ach-pic-<name>`, added by `STYLES` in ui.rs. */
+.ach-grid {
+  display: grid; gap: 12px; padding-bottom: 2px;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+.ach {
+  display: flex; align-items: center; gap: 14px; padding: 14px 16px 14px 12px;
+  background-color: var(--color-surface); border-radius: 8px; box-shadow: var(--shadow-sm);
+}
+.ach-pic {
+  width: 84px; height: 84px; flex: none;
+  background-repeat: no-repeat; background-position: center; background-size: contain;
+}
+.ach.locked .ach-pic { filter: grayscale(1) brightness(.75); opacity: .4; }
+.ach-words { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1; }
+.ach-title { font: 700 15px/1.2 var(--font-heading); color: var(--color-text); }
+.ach.locked .ach-title { color: var(--color-neutral-600); }
+.ach-text { font-size: 12.5px; line-height: 1.4; color: var(--color-neutral-500); }
+.ach-when { font-size: 12px; color: #cbbaf4; }
+.ach.locked .ach-when { color: var(--color-neutral-500); }
+.ach-bar {
+  height: 4px; margin-top: 3px; border-radius: 2px; overflow: hidden;
+  background-color: rgba(239,232,245,.08);
+}
+.ach-bar > div { background-color: var(--color-accent); border-radius: 2px; }
+
 .rail-cat {
   margin-top: auto; flex: 0 1 170px; min-height: 0;
   background-image: url(rail-cat.jpg);
