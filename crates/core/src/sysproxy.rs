@@ -384,6 +384,10 @@ pub fn ipv4_range(text: &str) -> Option<(Ipv4Addr, u8)> {
     Some((text.parse().ok()?, 32))
 }
 
+#[cfg_attr(
+    target_os = "android",
+    allow(dead_code, reason = "the phone has no system proxy")
+)]
 fn overlap(a: (Ipv4Addr, u8), b: (Ipv4Addr, u8)) -> bool {
     let length = a.1.min(b.1);
     let mask = if length == 0 {
@@ -401,6 +405,10 @@ fn overlap(a: (Ipv4Addr, u8), b: (Ipv4Addr, u8)) -> bool {
 /// route leads (bliss keeps the VPN's routes off the machine), and a rule
 /// «через VPN» for those addresses never saw a connection. Loopback stays
 /// whatever a rule says: without it the proxy would be asked for itself.
+#[cfg_attr(
+    target_os = "android",
+    allow(dead_code, reason = "the phone has no system proxy")
+)]
 fn kept_out<'a>(
     entries: impl IntoIterator<Item = &'a str>,
     through: &[(Ipv4Addr, u8)],
@@ -417,6 +425,10 @@ fn kept_out<'a>(
 }
 
 /// What `apply` was last told to keep out of the bypass list.
+#[cfg_attr(
+    target_os = "android",
+    allow(dead_code, reason = "the phone has no system proxy")
+)]
 fn through() -> Vec<(Ipv4Addr, u8)> {
     THROUGH.lock().map(|t| t.clone()).unwrap_or_default()
 }
