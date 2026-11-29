@@ -165,7 +165,8 @@ fun ServerLine(s: ServerRow, current: Boolean, onClick: () -> Unit, onMore: (() 
                 if (s.favorite && onStar == null) { Ico(Icons.StarFilled, C.Accent, 14.dp); Spacer(Modifier.width(7.dp)) }
                 Text(s.name, style = T.body, maxLines = 1)
             }
-            Text(listOf(s.kind, s.address).filter { it.isNotEmpty() }.joinToString(" · "), style = T.tiny.copy(fontSize = 12.5.sp), maxLines = 1)
+            Text(listOf(s.kind, s.address).filter { it.isNotEmpty() }.joinToString(" · "), style = T.tiny.copy(fontSize = 12.5.sp), maxLines = 1,
+                softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
         // The real check above the handshake's delay when there is one: the
         // first says the server takes you somewhere, the second only that it answers.

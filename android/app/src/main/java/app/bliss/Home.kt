@@ -180,7 +180,8 @@ private fun ServerCard(frame: Frame, open: () -> Unit) {
             if (server != null) Row {
                 if (checkText(server).isNotEmpty()) Text("доступ ${checkText(server)}", style = T.small.copy(color = checkColor(server)))
                 else Text(pingText(server), style = T.small.copy(color = pingColor(server)))
-                Text(" · ${server.detail}", style = T.small, maxLines = 1)
+                Text(" · ${server.detail}", style = T.small, maxLines = 1, softWrap = false,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             } else Text("нажмите, чтобы выбрать или добавить", style = T.small)
         }
         Ico(Icons.Up, C.N500)
