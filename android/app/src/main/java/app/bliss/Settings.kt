@@ -379,7 +379,7 @@ fun NetworkSheet(frame: Frame, id: String, name: String, c: Commands, close: () 
                 for (p in frame.presets) Chip(p, preset == p) { preset = p; save() }
             }
         }
-        Text("Срабатывает, когда телефон переходит в эту сеть. Если Wi-Fi просит войти на своей странице — после входа.",
+        Text("Если Wi-Fi просит войти на своей странице — после входа.",
             style = T.tiny.copy(fontSize = 12.5.sp), modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp))
     }
 }

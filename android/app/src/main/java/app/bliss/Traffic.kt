@@ -87,7 +87,7 @@ fun Traffic(frame: Frame, c: Commands, back: () -> Unit) {
             val rows = frame.table.orEmpty()
             LazyColumn(Modifier.fillMaxSize()) {
                 if (rows.isEmpty()) item {
-                    Text("Пока пусто — соединения появятся, когда туннель понесёт трафик.", style = T.small,
+                    Text("Соединений пока нет", style = T.small,
                         modifier = Modifier.padding(16.dp))
                 }
                 items(rows) { r ->

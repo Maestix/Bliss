@@ -329,8 +329,11 @@ impl Router {
             .flat_map(|r| r.geoip.iter().cloned())
             .collect();
 
+        // `None` when the file could not be read: said once, and then not
+        // again for every category a rule names in it.
         let sites = load_or_warn(
             "geosite.dat",
+            "с наборами geosite",
             geo_dir,
             &wanted_sites,
             &mut warnings,
@@ -338,11 +341,16 @@ impl Router {
         );
         let ips = load_or_warn(
             "geoip.dat",
+            "со странами geoip",
             geo_dir,
             &wanted_ips,
             &mut warnings,
             crate::geo::load_ips,
         );
+        let sites_read = sites.is_some();
+        let ips_read = ips.is_some();
+        let sites = sites.unwrap_or_default();
+        let ips = ips.unwrap_or_default();
 
         // Read only when a rule needs a category suggested; see below.
         let mut site_names: Option<Option<std::collections::HashSet<String>>> = None;
@@ -428,13 +436,19 @@ impl Router {
                         }
                         compiled.sites.push(set.clone());
                     }
-                    None => warnings.push(format!("{where_}: нет набора geosite с именем {raw:?}")),
+                    None if sites_read => {
+                        warnings.push(format!("{where_}: нет набора geosite с именем {raw:?}"))
+                    }
+                    None => {}
                 }
             }
             for raw in &rule.geoip {
                 match ips.get(&raw.to_ascii_uppercase()) {
                     Some(set) => compiled.ips.push(set.clone()),
-                    None => warnings.push(format!("{where_}: нет страны geoip с именем {raw:?}")),
+                    None if ips_read => {
+                        warnings.push(format!("{where_}: нет страны geoip с именем {raw:?}"))
+                    }
+                    None => {}
                 }
             }
             // A country's addresses are not its sites. A browser behind the proxy
@@ -678,26 +692,34 @@ fn blind_warning(
 type Categories<T> = std::collections::HashMap<String, T>;
 type Loader<T> = fn(&Path, &[String]) -> std::io::Result<Categories<T>>;
 
+/// The categories `wanted` from one rule-set file, or none when the file
+/// could not be read, which is said once, in words: the warning used to
+/// carry the file's whole path and the system's error, and then a line for
+/// every category a rule named in the file that was not there.
 fn load_or_warn<T>(
     file: &str,
+    what: &str,
     dir: &Path,
     wanted: &[String],
     warnings: &mut Vec<String>,
     load: Loader<T>,
-) -> Categories<T> {
+) -> Option<Categories<T>> {
     if wanted.is_empty() {
-        return Default::default();
+        return Some(Default::default());
     }
-    let path = dir.join(file);
-    match load(&path, wanted) {
-        Ok(found) => found,
+    match load(&dir.join(file), wanted) {
+        Ok(found) => Some(found),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            warnings.push(format!(
+                "{file} не скачан — правила {what} не сработают (Настройки → Гео-файлы)"
+            ));
+            None
+        }
         Err(e) => {
             warnings.push(format!(
-                "не удалось прочитать {} ({e}) — правила, которые его используют, \
-                 не будут срабатывать",
-                path.display()
+                "{file} не прочитался ({e}) — правила {what} не сработают"
             ));
-            Default::default()
+            None
         }
     }
 }
@@ -707,6 +729,31 @@ mod tests {
     use bliss_proto::Rule;
 
     use super::*;
+
+    /// Rule sets not yet fetched are said once, in words, and not again for
+    /// every category the rules name in them.
+    #[test]
+    fn missing_rule_sets_are_said_once() {
+        let mut routing = Routing::default();
+        routing.rules.push(Rule {
+            name: Some("Реклама".to_owned()),
+            action: Action::Block,
+            geosite: vec!["category-ads-all".to_owned(), "yandex".to_owned()],
+            geoip: vec!["ru".to_owned()],
+            ..Rule::default()
+        });
+        let router = Router::build(&routing, Path::new("/nonexistent/bliss-geo"));
+        assert_eq!(
+            &router.warnings[..2],
+            [
+                "geosite.dat не скачан — правила с наборами geosite не сработают (Настройки → Гео-файлы)",
+                "geoip.dat не скачан — правила со странами geoip не сработают (Настройки → Гео-файлы)",
+            ]
+        );
+        let all = router.warnings.join("\n");
+        assert!(!all.contains("нет набора"), "{all}");
+        assert!(!all.contains("/nonexistent"), "{all}");
+    }
 
     fn rule(action: Action, name: &str) -> Rule {
         Rule {

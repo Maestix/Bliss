@@ -234,7 +234,8 @@ fun Btn(text: String, accent: Boolean = true, modifier: Modifier = Modifier, ena
             Ico(icon, color.copy(alpha = if (enabled) 1f else 0.45f), 18.dp)
             Box(Modifier.width(8.dp))
         }
-        Text(text, style = T.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = color.copy(alpha = if (enabled) 1f else 0.45f)))
+        Text(text, style = T.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = color.copy(alpha = if (enabled) 1f else 0.45f)),
+            maxLines = 1, softWrap = false)
     }
 }
 

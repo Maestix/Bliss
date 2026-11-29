@@ -69,7 +69,7 @@ fun Servers(frame: Frame, c: Commands, add: () -> Unit, menu: (Int) -> Unit, gro
                     Row(Modifier.padding(start = 4.dp, top = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Серверы", style = T.title)
-                            Text("${plural(frame.servers.size.toLong(), "сервер", "сервера", "серверов")} · потяните вниз — отклик",
+                            Text(plural(frame.servers.size.toLong(), "сервер", "сервера", "серверов"),
                                 style = T.small)
                         }
                         IconBtn(Icons.Pulse, C.Accent, "Проверить отклик всех") { c("ping") }
@@ -287,8 +287,9 @@ fun ServerSheet(frame: Frame, c: Commands, close: () -> Unit, all: () -> Unit) {
             }
         }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Btn("Отклик", accent = false, icon = Icons.Pulse, modifier = Modifier.weight(1f)) { c("ping") }
-            Btn("Доступ", accent = false, icon = Icons.Shield, modifier = Modifier.weight(1f)) { c("check", "index" to null) }
+            // Without icons: with them the words broke mid-letter on a phone's width.
+            Btn("Отклик", accent = false, modifier = Modifier.weight(1f)) { c("ping") }
+            Btn("Доступ", accent = false, modifier = Modifier.weight(1f)) { c("check", "index" to null) }
             Btn("Все", modifier = Modifier.weight(0.8f), onClick = all)
         }
     }

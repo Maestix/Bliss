@@ -334,7 +334,7 @@ fun RuleEditor(frame: Frame, index: Int?, c: Commands, close: () -> Unit) {
                 Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (a in listOf("proxy", "direct", "block")) Chip(actionWord(a), action == a, color = actionColor(a)) { action = a }
                 }
-                Kicker("Сеть — для чего правило", Modifier.padding(top = 2.dp))
+                Kicker("Сеть", Modifier.padding(top = 2.dp))
                 Segments(listOf("" to "Любая", "tcp" to "TCP", "udp" to "UDP"), network,
                     Modifier.padding(top = 6.dp, bottom = 12.dp)) { network = it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -362,7 +362,6 @@ fun RuleEditor(frame: Frame, index: Int?, c: Commands, close: () -> Unit) {
                 item {
                     FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (line in lines.toList()) Condition(line) { lines.remove(line) }
-                        if (lines.isEmpty()) Text("Пока ни одного — добавьте ниже.", style = T.small)
                     }
                     Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for ((kind, word) in listOf(Adding.Site to "+ Сайт", Adding.App to "+ Приложение",

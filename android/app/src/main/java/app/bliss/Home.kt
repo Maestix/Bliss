@@ -95,7 +95,7 @@ fun Home(frame: Frame, heart: () -> Unit, openServer: () -> Unit, openTraffic: (
                         "busy" -> Steps(frame.step)
                         "on" -> Uptime(frame.since)
                         "failed" -> Text(frame.error ?: "", style = T.body.copy(fontSize = 14.sp, color = C.N400))
-                        else -> Text(if (frame.servers.isEmpty()) "сначала добавьте сервер" else "нажмите, чтобы подключиться",
+                        else -> if (frame.servers.isNotEmpty()) Text("нажмите, чтобы подключиться",
                             style = T.body.copy(fontSize = 14.sp, color = C.N400))
                     }
                 }
@@ -147,8 +147,8 @@ private fun TrafficCard(frame: Frame, open: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(if (on) "↓ ${rate(frame.numbers.downRate)}" else "Туннель выключен",
                     style = T.body.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp, color = if (on) C.Accent300 else C.N400))
-                Text(if (on) "↑ ${rate(frame.numbers.upRate)} · ${plural(frame.numbers.active.toLong(), "соединение", "соединения", "соединений")}"
-                    else "скорость и соединения появятся здесь", style = T.small)
+                if (on) Text("↑ ${rate(frame.numbers.upRate)} · ${plural(frame.numbers.active.toLong(), "соединение", "соединения", "соединений")}",
+                    style = T.small)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text("задержка", style = T.tiny)
@@ -182,7 +182,7 @@ private fun ServerCard(frame: Frame, open: () -> Unit) {
                 else Text(pingText(server), style = T.small.copy(color = pingColor(server)))
                 Text(" · ${server.detail}", style = T.small, maxLines = 1, softWrap = false,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            } else Text("нажмите, чтобы выбрать или добавить", style = T.small)
+            }
         }
         Ico(Icons.Up, C.N500)
     }

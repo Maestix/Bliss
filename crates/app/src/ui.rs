@@ -3000,7 +3000,7 @@ fn ServerList(frame: Frame) -> Element {
             div { style: "flex:1;min-height:0;overflow-y:scroll;overflow-x:hidden",
                 if frame.servers.is_empty() {
                     div { style: "padding:22px 10px;font-size:14.5px;color:var(--color-neutral-600)",
-                        "Серверов пока нет — вставьте ссылку на сервер в поле ниже или нажмите Ctrl+V."
+                        "Серверов пока нет"
                     }
                 }
                 for section in sections {
@@ -3586,7 +3586,7 @@ fn Connections(frame: Frame) -> Element {
                 } else if frame.connections.is_empty() {
                     div {
                         style: "padding:28px 8px;font-size:14.5px;color:var(--color-neutral-600)",
-                        "Пока пусто. Направьте что-нибудь в socks5://127.0.0.1:{frame.listen.split(' ').nth(1).unwrap_or_default()}"
+                        "Соединений пока нет"
                     }
                 } else if rows.is_empty() {
                     div {
