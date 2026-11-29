@@ -793,7 +793,9 @@ impl Engine {
                     (Ok(latency), Some(running)) => {
                         running.link = link.clone();
                         running.latency = latency;
-                        running.since = now_ms();
+                        // `since` stays: the tunnel was up all along, and
+                        // the clock on the main screen is how long it has
+                        // been, whichever server carries it now.
                         self.checks.insert(link.clone(), Some(latency));
                         self.tried.clear();
                         self.state = State::On;

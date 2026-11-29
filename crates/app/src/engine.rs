@@ -1228,6 +1228,10 @@ async fn drive(
                             // at all except quietly turn the error into "off".
                             let resume = running.is_some()
                                 || frames.borrow().state == State::Failed;
+                            // The clock on the main screen is how long the
+                            // tunnel has been up, whichever server carries it:
+                            // a switch keeps it, as on the phone.
+                            let up_since = running.as_ref().map(|parts| parts.since);
                             if let Some(parts) = running.take() {
                                 parts.stop().await;
                             }
@@ -1251,6 +1255,9 @@ async fn drive(
                             });
                             if resume {
                                 running = start(&setup, selected, wiring(&tracker, &rules.router, &vpn.way, &frames, &own)).await;
+                                if let (Some(parts), Some(since)) = (running.as_mut(), up_since) {
+                                    parts.since = since;
+                                }
                             }
                             system_proxy.apply(proxy, &setup, running.is_some());
                         }
