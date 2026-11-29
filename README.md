@@ -39,7 +39,16 @@
   <img src="docs/screenshots/settings.webp" width="49%" alt="Настройки и «О программе»">
 </p>
 
-*Серверы на скриншотах выдуманные: их адреса принадлежат публичным DNS, чтобы было что пинговать.*
+На Android то же самое: главный экран, серверы, правила и настройки.
+
+<p align="center">
+  <img src="docs/screenshots/android-home.webp" width="24%" alt="Android: подключено, трафик и пресеты">
+  <img src="docs/screenshots/android-servers.webp" width="24%" alt="Android: список серверов с откликом">
+  <img src="docs/screenshots/android-rules.webp" width="24%" alt="Android: правила маршрутизации">
+  <img src="docs/screenshots/android-settings.webp" width="24%" alt="Android: настройки">
+</p>
+
+*Серверы на скриншотах выдуманные: их адреса принадлежат публичным DNS, чтобы было что пинговать. Трафик на скриншотах Android тоже придуман.*
 
 ## Установка
 
