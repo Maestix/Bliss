@@ -290,6 +290,11 @@ impl Sent {
     }
 }
 
+/// How much slower than the best the server in use may be before
+/// «Автовыбор» leaves it (`auto_pick_keeping`), in milliseconds; a quarter of
+/// the best's time when that is more.
+const AUTO_MARGIN_MS: u32 = 30;
+
 /// The longest command a screen may send: an import of a pasted list is the
 /// longest there is, and a subscription's body is held to the same 4 MB.
 const MAX_LINE: usize = 4 << 20;
@@ -1102,7 +1107,7 @@ impl Engine {
                 return;
             }
             self.tried.clear();
-            if let Some(index) = self.auto_pick() {
+            if let Some(index) = self.auto_pick_keeping() {
                 self.remember(self.profile.servers[index].link.clone());
             }
         }
@@ -1326,7 +1331,7 @@ impl Engine {
         self.settings.save(&self.paths.files);
         if on && self.running.is_some() {
             self.tried.clear();
-            if let Some(index) = self.auto_pick() {
+            if let Some(index) = self.auto_pick_keeping() {
                 let link = self.profile.servers[index].link.clone();
                 if self.selected.as_deref() != Some(link.as_str()) {
                     self.remember(link);
@@ -1343,25 +1348,51 @@ impl Engine {
     /// failed in this start (`tried`), only when nothing else is left —
     /// and then none, so a dead list ends in a failure said in words.
     fn auto_pick(&self) -> Option<usize> {
-        let rank = |index: usize| -> Option<(u8, u32)> {
-            let entry = &self.profile.servers[index];
-            let server = self.servers[index].as_ref()?;
-            if self.tried.contains(&entry.link) {
-                return None;
-            }
-            match (self.checks.get(&entry.link), self.pings.get(&entry.link)) {
-                (Some(Some(ms)), _) => Some((0, *ms)),
-                (Some(None), _) => None,
-                (None, Some(Some(ms))) => Some((1, *ms)),
-                (None, _) if server.over_udp() => Some((2, 0)),
-                (None, Some(None)) => None,
-                (None, None) => Some((3, 0)),
-            }
-        };
         (0..self.profile.servers.len())
-            .filter_map(|index| Some((rank(index)?, index)))
+            .filter_map(|index| Some((self.auto_rank(index)?, index)))
             .min()
             .map(|(_, index)| index)
+    }
+
+    /// Where a server stands for «Автовыбор»: what was measured of it, the
+    /// kind first, then the time. None for one it will not take.
+    fn auto_rank(&self, index: usize) -> Option<(u8, u32)> {
+        let entry = self.profile.servers.get(index)?;
+        let server = self.servers.get(index)?.as_ref()?;
+        if self.tried.contains(&entry.link) {
+            return None;
+        }
+        match (self.checks.get(&entry.link), self.pings.get(&entry.link)) {
+            (Some(Some(ms)), _) => Some((0, *ms)),
+            (Some(None), _) => None,
+            (None, Some(Some(ms))) => Some((1, *ms)),
+            (None, _) if server.over_udp() => Some((2, 0)),
+            (None, Some(None)) => None,
+            (None, None) => Some((3, 0)),
+        }
+    }
+
+    /// `auto_pick`, keeping the server in use while it is about as good as
+    /// the best: measured the same way and within `AUTO_MARGIN_MS` or a
+    /// quarter of the best's time. Every switch has the server in use
+    /// measured again through the tunnel, and that fresh time was usually
+    /// worse than the others' older ones, so switching «Автовыбор» off and
+    /// on took another server each time among servers a few milliseconds
+    /// apart — the user found it so. A server that failed is never kept:
+    /// failing over goes through `auto_pick` alone.
+    fn auto_pick_keeping(&self) -> Option<usize> {
+        let best = self.auto_pick()?;
+        let Some((current, _)) = self.current() else {
+            return Some(best);
+        };
+        match (self.auto_rank(current), self.auto_rank(best)) {
+            (Some((kind, ms)), Some((best_kind, best_ms)))
+                if kind == best_kind && ms <= best_ms + AUTO_MARGIN_MS.max(best_ms / 4) =>
+            {
+                Some(current)
+            }
+            _ => Some(best),
+        }
     }
 
     /// The server under «Автовыбор» failed — at start, at a switch, or when
@@ -3835,6 +3866,25 @@ mod tests {
         engine.fail_over(&link(2), "нет ответа".to_owned());
         assert_eq!(engine.state, State::Failed);
         assert!(engine.tried.is_empty());
+        // The server in use stays while it is about as good as the best.
+        engine.tried.clear();
+        engine.checks.remove(&link(2)); // failed over above
+        engine.selected = Some(link(2));
+        engine.pings.insert(link(4), Some(70));
+        engine.checks.remove(&link(1));
+        engine.pings.insert(link(1), Some(55));
+        engine.pings.insert(link(2), Some(80));
+        assert_eq!(picked(&engine), Some(link(1)), "the best by 25 ms");
+        let kept = |e: &Engine| {
+            e.auto_pick_keeping()
+                .map(|i| e.profile.servers[i].link.clone())
+        };
+        engine.pings.insert(link(2), Some(80));
+        assert_eq!(kept(&engine), Some(link(2)), "25 ms behind: kept");
+        engine.pings.insert(link(2), Some(120));
+        assert_eq!(kept(&engine), Some(link(1)), "65 ms behind: left");
+        engine.checks.insert(link(2), None);
+        assert_eq!(kept(&engine), Some(link(1)), "a failed one is never kept");
         // A server picked by hand is the person's choice.
         engine.ui(UiCommand::Select {
             index: 1,
