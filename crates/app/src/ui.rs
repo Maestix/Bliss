@@ -446,7 +446,7 @@ pub fn launch(
         ICONIFY.store(minimized && !host, std::sync::atomic::Ordering::Relaxed);
         if !host {
             tracing::info!(
-                "no tray on this desktop: closing the window leaves bliss, and a start \
+                "no tray on this desktop: closing the window leaves Bliss, and a start \
                  in the tray opens minimized instead"
             );
         }
@@ -462,7 +462,7 @@ pub fn launch(
     let config = Config::new()
         .with_window(
             WindowBuilder::new()
-                .with_title("bliss")
+                .with_title("Bliss")
                 // The design draws its own chrome, so Windows must not draw
                 // any. Everything the frame used to do — drag, minimise,
                 // maximise, close — is re-implemented in WindowControls and
@@ -595,7 +595,7 @@ fn Tray(frame: Signal<Frame>) -> Element {
         // which holds up every event this window has to answer — including the
         // one that puts bliss's own menu on the screen. With a menu attached,
         // a right click opened that and nothing else ever happened.
-        let mut builder = TrayIconBuilder::new().with_tooltip("bliss");
+        let mut builder = TrayIconBuilder::new().with_tooltip("Bliss");
         if let Some(mark) = tray_mark(side) {
             builder = builder.with_icon(mark);
         }
@@ -1318,20 +1318,20 @@ fn TrayMenu(frame: Frame) -> Element {
 /// the shell.
 fn tray_tooltip(frame: &Frame) -> String {
     match frame.server_tag.as_str() {
-        "" => format!("bliss — {}", frame.state.label()),
-        tag => format!("bliss — {} · {tag}", frame.state.label()),
+        "" => format!("Bliss — {}", frame.state.label()),
+        tag => format!("Bliss — {} · {tag}", frame.state.label()),
     }
 }
 
-/// The frames of `assets/bliss.ico` that carry the mark alone. The file's two
-/// larger frames add the wordmark, a smudge at any size a window icon is drawn.
+/// The frames of `assets/bliss.ico` a window icon is drawn from. The file's two
+/// larger frames are Explorer's, for its large views.
 const MARK_FRAMES: [u32; 13] = [16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96];
 
 /// The side to ask for, for an icon `at_100` px across at 100% scale.
 ///
 /// Rounded down to a frame the file has. Given a side it has no frame for,
-/// `LoadImageW` resizes the nearest one, and above 300% the nearest can be a
-/// frame with the wordmark in it.
+/// `LoadImageW` resizes the nearest one, which above 300% can be one of
+/// Explorer's large frames.
 fn icon_side(at_100: f64, scale: f64) -> u32 {
     let want = (at_100 * scale).round() as u32;
     MARK_FRAMES
@@ -1766,7 +1766,7 @@ fn Sidebar(screen: Signal<Screen>, frame: Frame) -> Element {
                 span {
                     style: "font-weight:700;font-size:20px;line-height:1;\
                             font-family:var(--font-heading);color:var(--color-text)",
-                    "bliss"
+                    "Bliss"
                 }
             }
 
@@ -1855,13 +1855,13 @@ fn Sidebar(screen: Signal<Screen>, frame: Frame) -> Element {
                 if let Some(offer) = frame.update.offer.clone() {
                     span {
                         class: "rail-update",
-                        title: "bliss {env!(\"CARGO_PKG_VERSION\")} — открыть настройки",
+                        title: "Bliss {env!(\"CARGO_PKG_VERSION\")} — открыть настройки",
                         onclick: move |_| screen.set(Screen::Settings),
                         "Доступна {offer.version}"
                     }
                 } else {
                     span { style: "font-size:12.5px;color:var(--color-neutral-600)",
-                        "bliss {env!(\"CARGO_PKG_VERSION\")}"
+                        "Bliss {env!(\"CARGO_PKG_VERSION\")}"
                     }
                 }
             }
@@ -2258,7 +2258,7 @@ fn TunSwitch(tun: crate::engine::TunView) -> Element {
         (true, false) => (MUTED, BUSY.0),
     };
     let title = match (tun.on, tun.carrying, tun.elevated) {
-        (false, ..) => "Через bliss идёт только то, что направили в его порты. \
+        (false, ..) => "Через Bliss идёт только то, что направили в его порты. \
              Включить TUN — весь трафик машины, включая UDP: звонки, игры, QUIC"
             .to_owned(),
         (true, true, _) => "Весь трафик машины идёт через bliss. Выключить".to_owned(),
@@ -2369,12 +2369,12 @@ fn VpnCard(vpn: crate::engine::VpnView) -> Element {
         ),
         // On Linux: OpenVPN is there, and nothing can start it as root.
         Availability::Stopped => Some(
-            "Нет pkexec (polkit): без него bliss не может запустить OpenVPN с правами \
+            "Нет pkexec (polkit): без него Bliss не может запустить OpenVPN с правами \
              администратора. Установите пакет polkit.",
         ),
         Availability::Missing if cfg!(windows) => Some(
             "Нужен OpenVPN: установите OpenVPN Community — openvpn.net, раздел Community \
-             Downloads. Его служба даёт bliss подключаться без прав администратора.",
+             Downloads. Его служба даёт Bliss подключаться без прав администратора.",
         ),
         Availability::Missing => Some(
             "Нужен OpenVPN: установите пакет openvpn (например, sudo apt install openvpn). \
@@ -3116,7 +3116,7 @@ fn ActionsTab(frame: Frame) -> Element {
                 icon: rsx! { crate::icons::Refresh { size: 17, color: ACCENT } },
             }
             ActionCard {
-                title: "Папка bliss",
+                title: "Папка Bliss",
                 enabled: true,
                 onclick: {
                     let controller = controller.clone();
@@ -4504,7 +4504,7 @@ mod tests {
 
     /// The frames Windows chooses between, and the ones `icon_side` asks for.
     /// Most converters write one 256 px frame, and then every window icon is
-    /// that frame shrunk, wordmark and all.
+    /// that frame shrunk.
     #[test]
     fn the_icon_has_a_frame_for_every_window_icon_size() {
         const ICO: &[u8] = include_bytes!("../assets/bliss.ico");
@@ -4523,7 +4523,7 @@ mod tests {
 
         // Every scale Windows offers up to 300% lands exactly on a frame, so the
         // shell never resizes one. Any other scale — a custom 275%, or 400% —
-        // rounds down to a frame without the wordmark, never up to one with it.
+        // rounds down to a window-icon frame, never up to one of Explorer's.
         const OFFERED: [u32; 8] = [100, 125, 150, 175, 200, 225, 250, 300];
         for percent in (100..=500).step_by(25) {
             let scale = f64::from(percent) / 100.0;
@@ -7067,7 +7067,7 @@ fn CardDialog(card: crate::engine::Card) -> Element {
                                 path { d: "{code.path}", fill: "#140f1d" }
                             }
                             span { style: "font-size:12.5px;color:var(--color-neutral-600)",
-                                "Наведите камеру телефона: bliss → «Добавить» → «QR-код»"
+                                "Наведите камеру телефона: Bliss → «Добавить» → «QR-код»"
                             }
                         }
                     }
@@ -8058,10 +8058,10 @@ fn Settings(frame: Frame) -> Element {
                         span { style: NOTE,
                             if cfg!(windows) {
                                 "Автозапуск выключен в Диспетчере задач. Поставьте галочку, и \
-                                 bliss включит его снова."
+                                 Bliss включит его снова."
                             } else {
                                 "Автозапуск выключен в настройках рабочего стола. Поставьте \
-                                 галочку, и bliss включит его снова."
+                                 галочку, и Bliss включит его снова."
                             }
                         }
                     }
@@ -8112,7 +8112,7 @@ fn AboutCard() -> Element {
         div {
             style: "flex:none;display:flex;flex-direction:column;gap:4px;padding:16px;                    background-color:var(--color-surface);border-radius:8px;                    box-shadow:var(--shadow-sm)",
             span { style: "font:700 16px/1 var(--font-heading);padding:0 0 8px", "О программе" }
-            span { style: "font-size:14.5px", "bliss {VERSION}" }
+            span { style: "font-size:14.5px", "Bliss {VERSION}" }
             span {
                 style: "font-size:12.5px;line-height:1.45;color:var(--color-neutral-600)",
                 "Автор: Maestix · лицензия GPL-3.0 · github.com/Maestix/bliss"

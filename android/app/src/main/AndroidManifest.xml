@@ -34,7 +34,7 @@
         android:allowBackup="false"
         android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="bliss"
+        android:label="Bliss"
         android:supportsRtl="false"
         android:theme="@style/Theme.Bliss">
 
@@ -87,7 +87,7 @@
             android:name=".Tile"
             android:exported="true"
             android:icon="@drawable/ic_heart"
-            android:label="bliss"
+            android:label="Bliss"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             android:process=":tunnel">
             <intent-filter>

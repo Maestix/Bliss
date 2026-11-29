@@ -137,9 +137,9 @@ pub fn condition(entry: &str) -> Result<(List, String), String> {
                 };
             }
             "regexp" | "regex" => {
-                return Err("регулярные выражения bliss пока не понимает".to_owned());
+                return Err("регулярные выражения Bliss пока не понимает".to_owned());
             }
-            "ext" => return Err("свои файлы наборов (ext:) bliss пока не понимает".to_owned()),
+            "ext" => return Err("свои файлы наборов (ext:) Bliss пока не понимает".to_owned()),
             other
                 if !other.is_empty()
                     && other.chars().all(|c| c.is_ascii_alphabetic())
@@ -236,10 +236,10 @@ fn category(value: &str) -> Result<String, String> {
         return Err("не указано имя набора".to_owned());
     }
     if value.starts_with('!') {
-        return Err("исключения (!) bliss пока не понимает".to_owned());
+        return Err("исключения (!) Bliss пока не понимает".to_owned());
     }
     if value.contains('@') {
-        return Err("атрибуты наборов (@…) bliss пока не понимает".to_owned());
+        return Err("атрибуты наборов (@…) Bliss пока не понимает".to_owned());
     }
     if value
         .chars()

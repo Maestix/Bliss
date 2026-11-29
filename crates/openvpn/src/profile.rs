@@ -25,9 +25,9 @@ pub enum ProfileError {
     NotClient,
     #[error("в профиле нет адреса сервера — строки «remote»")]
     NoRemote,
-    #[error("профиль просит логин и пароль при подключении, а bliss пока так не умеет")]
+    #[error("профиль просит логин и пароль при подключении, а Bliss пока так не умеет")]
     Login,
-    #[error("профиль просит одноразовый код при подключении, а bliss пока так не умеет")]
+    #[error("профиль просит одноразовый код при подключении, а Bliss пока так не умеет")]
     Code,
     #[error("профиль ссылается на отдельный файл («{0}»); нужен .ovpn, в который всё встроено")]
     External(String),
@@ -51,8 +51,8 @@ pub enum ProfileError {
 /// ignored off Windows and as Windows-only — since on the list it passes
 /// either way.
 const FILTERS: &str = "\
-# Written by bliss from the profile added in its window. The server does not
-# get the machine: its routes and DNS settings are dropped, and bliss asks its
+# Written by Bliss from the profile added in its window. The server does not
+# get the machine: its routes and DNS settings are dropped, and Bliss asks its
 # DNS servers itself, for the sites its rules send through this VPN.
 pull-filter ignore \"redirect-gateway\"
 pull-filter ignore \"redirect-private\"

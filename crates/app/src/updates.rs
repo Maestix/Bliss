@@ -333,7 +333,7 @@ async fn fetch_to(
 
 fn too_large() -> String {
     format!(
-        "файл больше {} МБ — это не bliss",
+        "файл больше {} МБ — это не Bliss",
         MAX_PACKAGE / 1024 / 1024
     )
 }

@@ -41,7 +41,7 @@ pub fn read(bytes: &[u8]) -> Result<String, String> {
         ));
     }
     let not_a_picture =
-        || "это не картинка, которую bliss умеет открыть: нужен PNG, JPEG, WebP или BMP".to_owned();
+        || "это не картинка, которую Bliss умеет открыть: нужен PNG, JPEG, WebP или BMP".to_owned();
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|_| not_a_picture())?;

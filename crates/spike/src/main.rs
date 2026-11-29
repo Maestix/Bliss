@@ -97,7 +97,7 @@ fn TitleBar() -> Element {
             span {
                 style: "font-size:11px;letter-spacing:.14em;text-transform:uppercase;\
                         color:var(--color-neutral-600)",
-                "bliss · {RENDERER}"
+                "Bliss · {RENDERER}"
             }
             div { style: "margin-left:auto;display:flex",
                 WindowButton { glyph: "\u{2013}" }

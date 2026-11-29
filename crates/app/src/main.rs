@@ -168,7 +168,7 @@ fn main() -> Result<()> {
         .init();
 
     tracing::info!(
-        "--- bliss {} started, {} ---",
+        "--- Bliss {} started, {} ---",
         env!("CARGO_PKG_VERSION"),
         std::env::args()
             .skip(1)
@@ -342,13 +342,13 @@ fn raise_the_running_window() {
     // SAFETY: both arguments are literals; a window that has gone since is
     // reported as not found rather than used.
     let Ok(window) = (unsafe { FindWindowW(w!("Window Class"), w!("bliss")) }) else {
-        tracing::info!("the running bliss is in the tray; its icon is by the clock");
+        tracing::info!("the running Bliss is in the tray; its icon is by the clock");
         return;
     };
     if unsafe { IsWindowVisible(window) }.as_bool() {
         let _ = unsafe { SetForegroundWindow(window) };
     } else {
-        tracing::info!("the running bliss is in the tray; its icon is by the clock");
+        tracing::info!("the running Bliss is in the tray; its icon is by the clock");
     }
 }
 
@@ -385,7 +385,7 @@ fn window(minimized: bool, after_update: bool) -> Result<()> {
     }
     #[allow(unused_mut)]
     let Some(mut only) = claimed else {
-        tracing::info!("another bliss already has the window; leaving it to that one");
+        tracing::info!("another Bliss already has the window; leaving it to that one");
         raise_the_running_window();
         return Ok(());
     };
@@ -438,7 +438,7 @@ fn window_setup() -> Result<engine::Setup> {
                 // this one is kept beside it (`profile_file::Store::save`).
                 Some(format!(
                     "профиль не читается: {}. Чинить не обязательно: при первом изменении \
-                     в окне bliss сохранит новый, а этот оставит рядом копией",
+                     в окне Bliss сохранит новый, а этот оставит рядом копией",
                     e.brief()
                 )),
             )
@@ -472,7 +472,7 @@ fn prepare(path: Option<PathBuf>, want: Option<String>, engine_log: &str) -> Res
     let (profile, path) = load_profile(path)?;
     let Some(profile) = profile else {
         bail!(
-            "no profile yet at {}. Add a server in the bliss window, which writes it, or pass the path of a profile.",
+            "no profile yet at {}. Add a server in the Bliss window, which writes it, or pass the path of a profile.",
             path.display()
         );
     };
@@ -499,7 +499,7 @@ fn prepare(path: Option<PathBuf>, want: Option<String>, engine_log: &str) -> Res
                     path.display()
                 ),
                 None => bail!(
-                    "no server in {}. Add one in the bliss window, or paste a server link into the file — the [[server]] block at the bottom shows where.",
+                    "no server in {}. Add one in the Bliss window, or paste a server link into the file — the [[server]] block at the bottom shows where.",
                     path.display()
                 ),
             }
@@ -609,7 +609,7 @@ async fn engine_cmd(what: EngineCmd) -> Result<()> {
                 println!(
                     "Every one of these is flagged prerelease, which is normal for xray-core."
                 );
-                println!("bliss installs the newest non-prerelease by default, which can be");
+                println!("Bliss installs the newest non-prerelease by default, which can be");
                 println!("months behind. Use --newest to take the newest build of any kind.");
             }
             Ok(())
@@ -680,8 +680,8 @@ async fn install_engine(
         Ok(path) => path,
         // The engine of a running bliss, which Windows will not replace.
         Err(e) if e.engine_in_use() => bail!(
-            "{e}: a running engine is using it. Stop the tunnel in the bliss window, or \
-             leave bliss (tray menu → Выход), and run this again."
+            "{e}: a running engine is using it. Stop the tunnel in the Bliss window, or \
+             leave Bliss (tray menu → Выход), and run this again."
         ),
         Err(e) => return Err(e).wrap_err("could not install the engine"),
     };
@@ -697,8 +697,8 @@ installed xray-core {installed}
     );
     println!(
         "
-bliss uses it automatically — no engine.xray needed in the profile.
-Start bliss to connect; a window already open and waiting for an engine
+Bliss uses it automatically — no engine.xray needed in the profile.
+Start Bliss to connect; a window already open and waiting for an engine
 takes it up within seconds."
     );
     Ok(())
@@ -744,7 +744,7 @@ async fn run(
 
     println!(
         "
-bliss - {}",
+Bliss - {}",
         controller.frame().engine
     );
     println!("  server   {described}");
@@ -1153,7 +1153,7 @@ fn check_one_link() -> Result<()> {
     let config: ServerConfig = link
         .trim()
         .parse()
-        .wrap_err("this is not a server link bliss can use")?;
+        .wrap_err("this is not a server link Bliss can use")?;
 
     println!("{}", describe(&config));
     Ok(())
@@ -1163,7 +1163,7 @@ fn check_profile(path: Option<PathBuf>) -> Result<()> {
     let (profile, path) = load_profile(path)?;
     let Some(profile) = profile else {
         bail!(
-            "no profile yet at {} — bliss writes it when a server is added in its window",
+            "no profile yet at {} — Bliss writes it when a server is added in its window",
             path.display()
         );
     };

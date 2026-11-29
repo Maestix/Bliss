@@ -14,7 +14,7 @@ pub enum LinkError {
     Url(#[from] url::ParseError),
 
     #[error(
-        "{0}:// is not a server link; bliss reads vless, vmess, trojan, ss, socks, hysteria2 and wireguard"
+        "{0}:// is not a server link; Bliss reads vless, vmess, trojan, ss, socks, hysteria2 and wireguard"
     )]
     Scheme(String),
 

@@ -197,7 +197,7 @@ async fn run(
         said = &mut last_word => {
             // Gone before it called, which is no reason to wait out the call.
             let note = said.ok().flatten().map_or_else(String::new, |said| exit_note(&said));
-            let what = format!("OpenVPN завершился{note}, не связавшись с bliss");
+            let what = format!("OpenVPN завершился{note}, не связавшись с Bliss");
             return Err(explained(what, &log, &path).await);
         }
         _ = &mut stop => {
@@ -511,7 +511,7 @@ where
             }
             Line::Password(what) => {
                 fatal = Some(format!(
-                    "OpenVPN просит пароль ({what}), а bliss пока так не умеет"
+                    "OpenVPN просит пароль ({what}), а Bliss пока так не умеет"
                 ));
                 let _ = write.write_all(b"signal SIGTERM\r\n").await;
             }

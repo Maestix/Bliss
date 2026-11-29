@@ -207,9 +207,9 @@ const MODES: [ProxyMode; 3] = [ProxyMode::Unchanged, ProxyMode::Set, ProxyMode::
 impl Items {
     fn build() -> Option<Self> {
         let menu = Menu::new();
-        let status = MenuItem::new("bliss", false, None);
+        let status = MenuItem::new("Bliss", false, None);
         let toggle = MenuItem::with_id(TOGGLE, "Подключить", true, None);
-        let open = MenuItem::with_id(OPEN, "Открыть bliss", true, None);
+        let open = MenuItem::with_id(OPEN, "Открыть Bliss", true, None);
         let servers = Submenu::new("Серверы", true);
         let presets = Submenu::new("Пресеты правил", false);
         let proxies = Submenu::new("Системный прокси", true);

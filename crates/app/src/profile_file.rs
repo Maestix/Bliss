@@ -78,7 +78,7 @@ impl fmt::Display for ProfileError {
             Self::Invalid { path, error, .. } => {
                 write!(
                     f,
-                    "{} is not a valid bliss profile: {error}",
+                    "{} is not a valid Bliss profile: {error}",
                     path.display()
                 )
             }
@@ -336,7 +336,7 @@ fn starting_rules() -> Vec<Rule> {
 
 fn full() -> String {
     format!(
-        "в профиле уже {} — больше bliss не держит",
+        "в профиле уже {} — больше Bliss не держит",
         plural(MAX_PROFILE_SERVERS as u64, "сервер", "сервера", "серверов")
     )
 }
@@ -526,7 +526,7 @@ pub fn save_preset(profile: &mut Profile, name: &str) -> Result<bool, String> {
         None => {
             if routing.presets.len() >= MAX_PRESETS {
                 return Err(format!(
-                    "пресетов уже {MAX_PRESETS} — больше bliss не держит; удалите ненужный"
+                    "пресетов уже {MAX_PRESETS} — больше Bliss не держит; удалите ненужный"
                 ));
             }
             routing.presets.push(snapshot);
@@ -915,7 +915,7 @@ fn link_problem(link: &str, e: &LinkError) -> String {
                 .to_owned()
         }
         LinkError::Scheme(scheme) => format!(
-            "{scheme}:// — не ссылка на сервер. bliss понимает vless, vmess, trojan, ss, socks, \
+            "{scheme}:// — не ссылка на сервер. Bliss понимает vless, vmess, trojan, ss, socks, \
              hysteria2 и wireguard"
         ),
         LinkError::NotInXray(scheme) => {
@@ -961,7 +961,7 @@ fn link_problem(link: &str, e: &LinkError) -> String {
                  попросите у провайдера ссылку с AEAD-шифром"
             ),
             Unsupported::Plugin(plugin) => format!(
-                "плагин {plugin} xray-core заменить не может — нужен сам плагин, а bliss их не запускает"
+                "плагин {plugin} xray-core заменить не может — нужен сам плагин, а Bliss их не запускает"
             ),
             Unsupported::Obfs(obfs) => {
                 format!("обфускацию {obfs} xray-core не умеет — только salamander")

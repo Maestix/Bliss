@@ -43,13 +43,13 @@ pub enum SocksError {
     #[error("not SOCKS5: version byte {0:#04x}")]
     Version(u8),
 
-    #[error("the proxy wants an authentication method bliss does not offer ({0:#04x})")]
+    #[error("the proxy wants an authentication method Bliss does not offer ({0:#04x})")]
     Auth(u8),
 
     #[error("the proxy refused the login")]
     LoginRefused,
 
-    #[error("unsupported command {0:#04x} — bliss serves CONNECT only")]
+    #[error("unsupported command {0:#04x} — Bliss serves CONNECT only")]
     Command(u8),
 
     #[error("unsupported address type {0:#04x}")]
@@ -232,7 +232,7 @@ pub async fn unwrap_datagram(packet: &[u8]) -> Result<(Target, usize), SocksErro
         // per sender with a timer on it, and nothing bliss talks to sends any.
         return Err(SocksError::Io(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            "a fragmented datagram, which bliss does not reassemble",
+            "a fragmented datagram, which Bliss does not reassemble",
         )));
     }
     let mut cursor = std::io::Cursor::new(&packet[DATAGRAM_HEAD..]);

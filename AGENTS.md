@@ -1092,11 +1092,14 @@ now reads back empty** (`dioxus-interpreter-js` 0.7.10, `setAttributeInner`, cas
    `the_icon_is_compiled_in` relies on. Dioxus shows its own logo on any window
    built without an icon, so `launch` sets one; `set_icons` picks frames for the
    monitor's scale when the window is built, and `WindowIcons` again whenever
-   the scale changes. `assets/bliss.ico` has fifteen frames: 16–96 px are the
-   mark alone, recentred on the plate with the wordmark painted out, and cover
-   both window-icon sizes at every scale Windows offers from 100% to 300% (a
-   custom 275% rounds down to the next frame); 128 and 256 px keep the
-   wordmark, a smudge at anything smaller, and `icon_side` never asks for them.
+   the scale changes. `assets/bliss.ico` has fifteen frames of one picture —
+   the glowing «b» on its plate, cut from the user's picture of 29 November
+   off its white ground: 16–96 px cover both window-icon sizes at every scale
+   Windows offers from 100% to 300% (a custom 275% rounds down to the next
+   frame); 128 and 256 px are Explorer's, and `icon_side` never asks for them.
+   `bliss-mark.png` is its 96 px frame (the rail, the phone's screens, Linux's
+   menu entry); Android's launcher icon is the «b» alone, unmixed from the
+   plate, on `ic_launcher_background`.
    Replace the file with all fifteen
    (`the_icon_has_a_frame_for_every_window_icon_size`). `LoadImageW` resizes
    the nearest frame when there is no exact one, so a test that merely loads

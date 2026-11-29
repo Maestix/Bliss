@@ -62,7 +62,7 @@ fun Home(frame: Frame, heart: () -> Unit, openServer: () -> Unit, openTraffic: (
             Row(Modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.mark), null, Modifier.size(30.dp))
                 Spacer(Modifier.size(10.dp))
-                Text("bliss", style = T.body.copy(fontWeight = FontWeight.Bold, fontSize = 22.sp))
+                Text("Bliss", style = T.body.copy(fontWeight = FontWeight.Bold, fontSize = 22.sp))
                 Spacer(Modifier.weight(1f))
                 // The network the phone is on; what bliss does there is in Настройки → Сети.
                 frame.network?.let { net ->

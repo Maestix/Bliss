@@ -22,7 +22,7 @@ fn main() -> Result<()> {
     let config: ServerConfig = link
         .trim()
         .parse()
-        .wrap_err("this does not look like a vless:// link bliss can use")?;
+        .wrap_err("this does not look like a vless:// link Bliss can use")?;
 
     println!("{config:#?}");
     Ok(())

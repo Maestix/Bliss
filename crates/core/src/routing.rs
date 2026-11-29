@@ -430,7 +430,7 @@ impl Router {
                         if set.skipped_regex > 0 {
                             warnings.push(format!(
                                 "{where_}: в наборе {raw} есть {} шаблон(ов) вида regex, \
-                                 их bliss пока не умеет",
+                                 их Bliss пока не умеет",
                                 set.skipped_regex
                             ));
                         }

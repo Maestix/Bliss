@@ -143,9 +143,9 @@ pub fn elevated() -> bool {
 /// What to do about not being `elevated`, in the window's words.
 pub fn rights_hint() -> &'static str {
     if cfg!(windows) {
-        "перезапустите bliss от имени администратора"
+        "перезапустите Bliss от имени администратора"
     } else {
-        "выдайте bliss право на сетевые настройки: sudo setcap cap_net_admin+ep <путь к bliss> \
+        "выдайте Bliss право на сетевые настройки: sudo setcap cap_net_admin+ep <путь к bliss> \
          — и заново после каждого обновления"
     }
 }
@@ -277,7 +277,7 @@ impl Tun {
         _around: &[Ipv4Addr],
     ) -> io::Result<Self> {
         Err(io::Error::other(
-            "bliss carries a TUN adapter on Windows and Linux only",
+            "Bliss carries a TUN adapter on Windows and Linux only",
         ))
     }
 }
@@ -304,7 +304,7 @@ mod tests {
         );
         assert!(
             LICENCE.contains("distributed alongside"),
-            "clause 3d, which is why bliss may ship it at all"
+            "clause 3d, which is why Bliss may ship it at all"
         );
     }
 

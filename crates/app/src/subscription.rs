@@ -207,7 +207,7 @@ fn nothing_usable(text: &str, links: &Links) -> String {
         return "по этому адресу страница для браузера, а не список серверов".to_owned();
     }
     if start.starts_with("proxies:") || start.contains("\nproxies:") {
-        return "это список для Clash, а bliss нужен список ссылок".to_owned();
+        return "это список для Clash, а Bliss нужен список ссылок".to_owned();
     }
     if links.foreign > 0 {
         return format!(

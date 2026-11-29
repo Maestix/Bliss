@@ -126,7 +126,7 @@ fn claim(lock: &Path, socket: &Path) -> Option<OnlyWindow> {
     let raises = match UnixListener::bind(socket) {
         Ok(listener) => Some(listen(listener)),
         Err(e) => {
-            tracing::warn!("a second bliss will not be able to show this window: {e}");
+            tracing::warn!("a second Bliss will not be able to show this window: {e}");
             None
         }
     };
@@ -169,7 +169,7 @@ fn listen(listener: UnixListener) -> tokio::sync::mpsc::UnboundedReceiver<Raise>
             }
         });
     if let Err(e) = spawned {
-        tracing::warn!("a second bliss will not be able to show this window: {e}");
+        tracing::warn!("a second Bliss will not be able to show this window: {e}");
     }
     rx
 }
@@ -178,7 +178,7 @@ fn listen(listener: UnixListener) -> tokio::sync::mpsc::UnboundedReceiver<Raise>
 pub fn raise_the_running_window() {
     let (_, socket) = place();
     if let Err(e) = ask(&socket, launcher_token()) {
-        tracing::info!("could not reach the running bliss ({e}); its icon is in the tray");
+        tracing::info!("could not reach the running Bliss ({e}); its icon is in the tray");
     }
 }
 

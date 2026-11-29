@@ -115,9 +115,9 @@ fun Traffic(frame: Frame, c: Commands, back: () -> Unit) {
                 if (frame.journal <= before) return@LaunchedEffect
                 asked = null
                 val text = try { java.io.File(context.filesDir, "journal.txt").readText() } catch (_: Exception) { return@LaunchedEffect }
-                val head = "bliss ${BuildConfig.VERSION_NAME} на Android ${android.os.Build.VERSION.RELEASE}\n"
+                val head = "Bliss ${BuildConfig.VERSION_NAME} на Android ${android.os.Build.VERSION.RELEASE}\n"
                 val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(android.content.Intent.EXTRA_SUBJECT, "Журнал bliss")
+                    .putExtra(android.content.Intent.EXTRA_SUBJECT, "Журнал Bliss")
                     .putExtra(android.content.Intent.EXTRA_TEXT, head + text)
                 context.startActivity(android.content.Intent.createChooser(send, "Поделиться журналом"))
             }

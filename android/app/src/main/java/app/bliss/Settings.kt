@@ -58,7 +58,7 @@ fun Settings(frame: Frame, c: Commands, openTraffic: () -> Unit, openNetwork: (S
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("Постоянный VPN", style = T.body)
-                    Text("Android сам держит bliss включённым и может не пускать трафик мимо него. " +
+                    Text("Android сам держит Bliss включённым и может не пускать трафик мимо него. " +
                         "Приложения «мимо VPN» тогда тоже без сети.", style = T.tiny.copy(fontSize = 12.5.sp))
                 }
                 Ico(Icons.Right, C.N600)
@@ -80,7 +80,7 @@ fun Settings(frame: Frame, c: Commands, openTraffic: () -> Unit, openNetwork: (S
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Image(painterResource(R.drawable.mark), null, Modifier.size(24.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("bliss ${BuildConfig.VERSION_NAME}", style = T.body.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp))
+                    Text("Bliss ${BuildConfig.VERSION_NAME}", style = T.body.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp))
                 }
                 Text(if (frame.engine.isEmpty()) "движок xray" else "движок ${frame.engine}",
                     style = T.tiny.copy(fontSize = 12.5.sp), modifier = Modifier.padding(top = 4.dp))
@@ -142,7 +142,7 @@ private fun UpdateCard(update: UpdateView, c: Commands) {
             version == null -> Btn("Проверить", icon = Icons.Refresh, enabled = !busy,
                 modifier = Modifier.padding(top = 10.dp).fillMaxWidth()) { c("update_check") }
             !Installer.allowed(context) -> {
-                Text("Android разрешит bliss ставить приложения после одного переключателя в его настройках.",
+                Text("Android разрешит Bliss ставить приложения после одного переключателя в его настройках.",
                     style = T.tiny.copy(fontSize = 12.5.sp), modifier = Modifier.padding(top = 10.dp))
                 Btn("Разрешить установку", icon = Icons.Right, modifier = Modifier.padding(top = 10.dp).fillMaxWidth()) {
                     Installer.askLeave(context)
@@ -259,7 +259,7 @@ private fun NetworksCard(frame: Frame, open: (String, String) -> Unit) {
         )
     }
     Section("Сети") {
-        Text("В какой сети bliss включается, выключается или меняет сервер и пресет.",
+        Text("В какой сети Bliss включается, выключается или меняет сервер и пресет.",
             style = T.tiny.copy(fontSize = 12.5.sp), modifier = Modifier.padding(bottom = 6.dp))
         val now = frame.network
         if (now != null) {
@@ -278,13 +278,13 @@ private fun NetworksCard(frame: Frame, open: (String, String) -> Unit) {
         }
         if (!allowed) {
             Text("Чтобы различать сети Wi-Fi по имени, Android просит доступ к местоположению. " +
-                "bliss читает только имя сети и никогда — где телефон.",
+                "Bliss читает только имя сети и никогда — где телефон.",
                 style = T.tiny.copy(fontSize = 12.5.sp), modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
             Btn("Различать Wi-Fi по имени", accent = false, modifier = Modifier.fillMaxWidth()) {
                 ask.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
             }
         } else if (!always) {
-            Text("Пока bliss свёрнут, Android прячет имя Wi-Fi, и для любой сети Wi-Fi срабатывает правило «Любой Wi-Fi». " +
+            Text("Пока Bliss свёрнут, Android прячет имя Wi-Fi, и для любой сети Wi-Fi срабатывает правило «Любой Wi-Fi». " +
                 "Чтобы правила для своих сетей срабатывали и с телефоном в кармане, выберите в настройках «Разрешить всегда».",
                 style = T.tiny.copy(fontSize = 12.5.sp), modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
             Btn("Различать Wi-Fi и в фоне", accent = false, modifier = Modifier.fillMaxWidth()) {
@@ -333,7 +333,7 @@ fun NetworkSheet(frame: Frame, id: String, name: String, c: Commands, close: () 
             Text(name, style = T.sheet, maxLines = 1)
             Text(if (id == "wifi") "для любого Wi-Fi, у которого нет своей настройки" else "когда телефон переходит в эту сеть", style = T.small)
         }
-        for ((key, label) in listOf("on" to "Включать bliss", "off" to "Выключать bliss", "" to "Не включать и не выключать")) {
+        for ((key, label) in listOf("on" to "Включать Bliss", "off" to "Выключать Bliss", "" to "Не включать и не выключать")) {
             MenuRow(if (connect == key) Icons.Check else Icons.Circle,
                 label, if (connect == key) C.Accent else C.N300) { connect = key; save() }
         }

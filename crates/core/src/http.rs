@@ -36,10 +36,10 @@ pub enum HttpError {
     /// The request named a path rather than a URL, so it was addressed to us as
     /// if we were the web server. Nothing is wrong with the client; it is
     /// pointed at the wrong thing.
-    #[error("{0} {1} is not a proxy request: bliss is a proxy, not a web server")]
+    #[error("{0} {1} is not a proxy request: Bliss is a proxy, not a web server")]
     NotProxied(String, String),
 
-    #[error("bliss cannot proxy {0} URLs")]
+    #[error("Bliss cannot proxy {0} URLs")]
     Scheme(String),
 
     #[error("bad target")]

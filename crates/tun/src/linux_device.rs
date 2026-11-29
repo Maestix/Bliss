@@ -71,7 +71,7 @@ impl Device {
         if unsafe { libc::ioctl(file.as_raw_fd(), libc::TUNSETIFF, &mut request) } < 0 {
             return Err(denied(
                 io::Error::last_os_error(),
-                "could not create the bliss device",
+                "could not create the Bliss device",
             ));
         }
         // The kernel may have named it otherwise; it writes back the name.
@@ -228,7 +228,7 @@ fn ioctl(
 /// one capability the device needs.
 fn denied(error: io::Error, what: &str) -> io::Error {
     let hint = if error.raw_os_error() == Some(libc::EPERM) {
-        " — this needs CAP_NET_ADMIN: run `sudo setcap cap_net_admin+ep` on bliss's executable"
+        " — this needs CAP_NET_ADMIN: run `sudo setcap cap_net_admin+ep` on Bliss's executable"
     } else {
         ""
     };

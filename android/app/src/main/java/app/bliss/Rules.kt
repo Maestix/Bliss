@@ -176,7 +176,7 @@ fun AppSheet(frame: Frame, pkg: String, label: String, c: Commands, close: () ->
                 Text(label, style = T.sheet, maxLines = 1)
                 Text(
                     when {
-                        bypass -> "мимо VPN — bliss его не видит"
+                        bypass -> "мимо VPN — Bliss его не видит"
                         touched && rule != null -> "сохранено — правило №${at + 1}"
                         touched -> "решают правила сайтов"
                         else -> pkg

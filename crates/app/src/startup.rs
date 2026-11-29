@@ -476,7 +476,7 @@ pub use run_key::{Keys, read, set};
 /// Windows has no menu entry of bliss's to offer (`Startup::menu`).
 #[cfg(not(target_os = "linux"))]
 pub fn set_menu(_keys: &Keys, _exe: &std::path::Path, _on: bool) -> Result<(), String> {
-    Err("значок в меню приложений bliss ставит только на Linux".to_owned())
+    Err("значок в меню приложений Bliss ставит только на Linux".to_owned())
 }
 
 /// Linux: an XDG autostart entry, `bliss.desktop` in `~/.config/autostart`
@@ -560,7 +560,7 @@ mod xdg {
         let path = exe.to_string_lossy();
         if let Some(c) = path.chars().find(|c| AWKWARD.contains(c)) {
             return Err(format!(
-                "в пути к bliss есть «{c}», а строка запуска его не передаст: {path}"
+                "в пути к Bliss есть «{c}», а строка запуска его не передаст: {path}"
             ));
         }
         Ok(format!("\"{path}\""))
@@ -576,7 +576,7 @@ mod xdg {
         Ok(format!(
             "[Desktop Entry]\n\
              Type=Application\n\
-             Name=bliss\n\
+             Name=Bliss\n\
              Comment=Proxy client\n\
              Exec={exec}\n\
              Terminal=false\n\
@@ -622,7 +622,7 @@ mod xdg {
     fn describe(text: &str, exe: &Path) -> Startup {
         let Some((program, minimized, off)) = parse(text) else {
             return Startup {
-                problem: Some("запись автозапуска bliss не читается".to_owned()),
+                problem: Some("запись автозапуска Bliss не читается".to_owned()),
                 ..Startup::default()
             };
         };
@@ -664,7 +664,7 @@ mod xdg {
         Ok(format!(
             "[Desktop Entry]\n\
              Type=Application\n\
-             Name=bliss\n\
+             Name=Bliss\n\
              Comment=Proxy client\n\
              Exec={exec}\n\
              Icon={icon}\n\

@@ -49,7 +49,7 @@ impl Device {
 
         let adapter = Adapter::create(&wintun, NAME, NAME, Some(GUID)).map_err(|e| {
             io::Error::other(format!(
-                "could not create the bliss adapter — this needs administrator rights: {e}"
+                "could not create the Bliss adapter — this needs administrator rights: {e}"
             ))
         })?;
         adapter

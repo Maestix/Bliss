@@ -442,7 +442,7 @@ impl ServerForm {
                 enc(&key)
             }
             "" => return Err("выберите протокол".to_owned()),
-            other => return Err(format!("протокола {other} bliss не знает")),
+            other => return Err(format!("протокола {other} Bliss не знает")),
         };
 
         let at = if user_part.is_empty() {

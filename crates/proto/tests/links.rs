@@ -735,7 +735,7 @@ fn the_example_profile_is_a_valid_profile() {
     assert_eq!(
         profile.inbound.system_proxy,
         bliss_proto::ProxyMode::Unchanged,
-        "the one mode that cannot touch anything outside bliss"
+        "the one mode that cannot touch anything outside Bliss"
     );
     assert!(
         !profile.tun.enabled,

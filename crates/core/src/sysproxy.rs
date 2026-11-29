@@ -87,25 +87,25 @@ pub enum ProxyError {
     #[error("cannot change the machine's proxy settings")]
     Write(#[source] std::io::Error),
 
-    #[error("cannot write {path} — bliss will not set a proxy it might fail to remove")]
+    #[error("cannot write {path} — Bliss will not set a proxy it might fail to remove")]
     Snapshot {
         path: PathBuf,
         #[source]
         source: std::io::Error,
     },
 
-    #[error("bliss does not manage the proxy settings on this platform")]
+    #[error("Bliss does not manage the proxy settings on this platform")]
     Unsupported,
 
     /// A Linux desktop without a system proxy of its own: programs there take
     /// a proxy from their own settings or from the environment.
     #[error(
-        "this desktop has no system proxy setting bliss can change (GNOME and KDE have one) — \
+        "this desktop has no system proxy setting Bliss can change (GNOME and KDE have one) — \
          point programs at the HTTP inbound in their own settings"
     )]
     NoDesktopProxy,
 
-    #[error("another bliss (pid {0}) is managing the proxy settings right now")]
+    #[error("another Bliss (pid {0}) is managing the proxy settings right now")]
     OwnedElsewhere(u32),
 }
 
@@ -233,7 +233,7 @@ fn restore_now(work_dir: &Path) -> Result<bool, ProxyError> {
     // was serving pulled that copy's proxy out from under it as it started.
     if owned_elsewhere(&kept) {
         tracing::debug!(
-            "the system proxy is managed by bliss pid {}, which is still running",
+            "the system proxy is managed by Bliss pid {}, which is still running",
             kept.pid
         );
         return Ok(false);
@@ -252,7 +252,7 @@ fn restore_now(work_dir: &Path) -> Result<bool, ProxyError> {
     if !back.is_empty() {
         imp::write(&back)?;
         imp::notify();
-        tracing::info!("system proxy restored to what it was before bliss");
+        tracing::info!("system proxy restored to what it was before Bliss");
     }
     if back.len() < kept.previous.len() {
         // Someone — the user, another client — has moved it since. Their
@@ -289,7 +289,7 @@ fn write_snapshot(path: &Path, s: &Snapshot) -> std::io::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let mut body = String::from(
-        "# bliss changed this machine's proxy settings and will put these back.\n\
+        "# Bliss changed this machine's proxy settings and will put these back.\n\
          # Delete this file only if you have already restored them yourself.\n",
     );
     for (key, value) in &s.previous {
@@ -907,7 +907,7 @@ mod imp {
     pub fn write(settings: &Settings) -> Result<(), ProxyError> {
         if !valid(settings) {
             return Err(ProxyError::Write(io::Error::other(
-                "the settings to write belong to no desktop bliss knows",
+                "the settings to write belong to no desktop Bliss knows",
             )));
         }
         for store in stores_in(settings) {
@@ -1514,7 +1514,7 @@ mod tests {
     #[test]
     fn a_snapshot_from_an_older_bliss_still_reads() {
         let kept = parse_snapshot(
-            "# bliss changed this machine's proxy settings and will put these back.\n\
+            "# Bliss changed this machine's proxy settings and will put these back.\n\
              enable=0\nserver=\nbypass=\nours=http=127.0.0.1:10809;https=127.0.0.1:10809\n\
              pid=4242\n",
         )
@@ -1608,7 +1608,7 @@ mod tests {
         // would have the calls below go on to the machine's own.
         assert!(
             imp::process_alive(owner),
-            "the stand-in counts as a running bliss"
+            "the stand-in counts as a running Bliss"
         );
         write_snapshot(&path, &kept).expect("write");
 
@@ -1940,7 +1940,7 @@ org.gnome.system.proxy.socks port 1080
             assert_eq!(
                 value(&now, "gnome:org.gnome.system.proxy.http use-authentication"),
                 Some("false"),
-                "the old proxy's login is not offered to bliss"
+                "the old proxy's login is not offered to Bliss"
             );
 
             store.write(&before).expect("puts back");
@@ -1997,7 +1997,7 @@ esac
             assert_eq!(
                 value(&now, "kde:ReversedException"),
                 Some("false"),
-                "the bypass list is a bypass list while bliss has the proxy"
+                "the bypass list is a bypass list while Bliss has the proxy"
             );
 
             store.write(&before).expect("puts back");

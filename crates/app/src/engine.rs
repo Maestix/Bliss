@@ -770,7 +770,7 @@ pub fn engine_path(setup: &Setup) -> Result<PathBuf, String> {
     } else {
         Err(
             "движок не установлен. Установите его кнопкой «Установить движок» или \
-             командой «bliss engine install» — открытое окно подхватит его само"
+             командой «Bliss engine install» — открытое окно подхватит его само"
                 .to_owned(),
         )
     }
@@ -1741,11 +1741,11 @@ async fn drive(
                         match found {
                             Ok(found) => {
                                 match &found {
-                                    Some(release) => tracing::info!("update: bliss {} is out", release.version),
-                                    None => tracing::info!("update: this is the newest bliss"),
+                                    Some(release) => tracing::info!("update: Bliss {} is out", release.version),
+                                    None => tracing::info!("update: this is the newest Bliss"),
                                 }
                                 if asked && found.is_none() {
-                                    toaster.show(&frames, "Это последняя версия bliss", false);
+                                    toaster.show(&frames, "Это последняя версия Bliss", false);
                                 }
                                 frames.send_modify(|f| {
                                     f.update.offer = found.as_ref().map(|release| UpdateOffer {
@@ -1779,7 +1779,7 @@ async fn drive(
                         if let (Some(release), false) = (update_found.clone(), busy)
                             && crate::updates::Platform::this_desktop().installs()
                         {
-                            tracing::info!("update: fetching bliss {}", release.version);
+                            tracing::info!("update: fetching Bliss {}", release.version);
                             install_update(release, setup.work_dir.join("update"), via(running.as_ref()), &frames, &own);
                         }
                     }
@@ -2114,16 +2114,16 @@ async fn drive(
                                 Ok(()) => tracing::info!(
                                     "startup: {}",
                                     match (on, minimized) {
-                                        (false, _) => "the session no longer starts bliss",
-                                        (true, false) => "the session starts bliss at sign-in",
+                                        (false, _) => "the session no longer starts Bliss",
+                                        (true, false) => "the session starts Bliss at sign-in",
                                         (true, true) => {
-                                            "the session starts bliss at sign-in, minimized"
+                                            "the session starts Bliss at sign-in, minimized"
                                         }
                                     }
                                 ),
                                 Err(e) => toaster.show(&frames, format!("автозапуск не изменился: {e}"), true),
                             },
-                            Err(_) => toaster.show(&frames, "не удалось узнать, где лежит программа bliss", true),
+                            Err(_) => toaster.show(&frames, "не удалось узнать, где лежит программа Bliss", true),
                         }
                         publish_startup(&frames, &startup_keys, exe.as_deref().ok());
                     }
@@ -2136,7 +2136,7 @@ async fn drive(
                                 ),
                                 Err(e) => toaster.show(&frames, e, true),
                             },
-                            Err(_) => toaster.show(&frames, "не удалось узнать, где лежит программа bliss", true),
+                            Err(_) => toaster.show(&frames, "не удалось узнать, где лежит программа Bliss", true),
                         }
                         publish_startup(&frames, &startup_keys, exe.as_deref().ok());
                     }
@@ -2232,13 +2232,13 @@ async fn drive(
                             // saved: an elevated start raises the adapter.
                             let note = if cfg!(windows) {
                                 "TUN не поднялся: адаптеру нужны права администратора. \
-                                 Выбор сохранён — перезапустите bliss от имени \
+                                 Выбор сохранён — перезапустите Bliss от имени \
                                  администратора, и он включится сам"
                                     .to_owned()
                             } else {
                                 format!(
                                     "TUN не поднялся: устройству нужно право CAP_NET_ADMIN. \
-                                     Выбор сохранён — {}, перезапустите bliss, и он \
+                                     Выбор сохранён — {}, перезапустите Bliss, и он \
                                      включится сам",
                                     bliss_tun::rights_hint()
                                 )
@@ -2942,7 +2942,7 @@ fn save_profile(store: &mut crate::profile_file::Store, next: &Profile) -> Resul
     match store.save(next) {
         Ok(Some(backup)) => {
             tracing::warn!(
-                "profile: the file bliss replaced was not its own; kept as {}",
+                "profile: the file Bliss replaced was not its own; kept as {}",
                 backup.display()
             );
             Ok(())
@@ -3411,7 +3411,7 @@ fn place_update(file: &std::path::Path) -> Result<PathBuf, String> {
 #[cfg(not(windows))]
 fn place_update(file: &std::path::Path) -> Result<PathBuf, String> {
     let _ = std::fs::remove_file(file);
-    Err("здесь bliss не ставит обновления сам".to_owned())
+    Err("здесь Bliss не ставит обновления сам".to_owned())
 }
 
 /// Fetch the engine off the loop, as `bliss engine install` does, showing in
@@ -3516,7 +3516,7 @@ fn install_problem(e: &bliss_xray::DownloadError) -> String {
         }
         E::NoExecutable | E::Zip(_) => "в скачанном архиве нет движка".to_owned(),
         busy if busy.engine_in_use() => {
-            "xray.exe занят: им пользуется работающий движок — возможно, другой копии bliss"
+            "xray.exe занят: им пользуется работающий движок — возможно, другой копии Bliss"
                 .to_owned()
         }
         E::Write { path, source } => format!("не удалось записать {}: {source}", path.display()),
@@ -3537,7 +3537,7 @@ fn refreshed_text(refreshed: &crate::profile_file::Refreshed) -> String {
     }
     if refreshed.skipped > 0 {
         text.push_str(&format!(
-            "; ещё {} bliss прочитать не может",
+            "; ещё {} Bliss прочитать не может",
             plural(refreshed.skipped as u64, "ссылку", "ссылки", "ссылок")
         ));
     }
@@ -3663,7 +3663,7 @@ fn publish_startup(
     let startup = match exe {
         Some(exe) => crate::startup::read(keys, exe),
         None => crate::startup::Startup {
-            problem: Some("не удалось узнать, где лежит программа bliss".to_owned()),
+            problem: Some("не удалось узнать, где лежит программа Bliss".to_owned()),
             ..Default::default()
         },
     };
@@ -3820,10 +3820,10 @@ async fn start(setup: &Setup, selected: usize, wiring: Wiring<'_>) -> Option<Run
                 let hint = if e.kind() == std::io::ErrorKind::AddrInUse {
                     match bliss_core::name_for_port(addr.port()) {
                         Some(who) => format!(
-                            "порт {addr} занят программой {who} — закройте её или задайте bliss другие порты в профиле"
+                            "порт {addr} занят программой {who} — закройте её или задайте Bliss другие порты в профиле"
                         ),
                         None => format!(
-                            "порт {addr} уже занят другой программой — другим клиентом или прошлой копией bliss"
+                            "порт {addr} уже занят другой программой — другим клиентом или прошлой копией Bliss"
                         ),
                     }
                 } else {
@@ -3898,7 +3898,7 @@ fn begin_tun(
         return false;
     }
     if !bliss_tun::elevated() {
-        tracing::warn!("tun: asked for, but this bliss has not the rights for it");
+        tracing::warn!("tun: asked for, but this Bliss has not the rights for it");
         publish_tun(frames, true, false, None);
         return false;
     }

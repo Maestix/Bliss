@@ -367,7 +367,7 @@ fun verdict(text: String): Triple<String, Color, Boolean> {
         m != null -> Triple("Сервер ${m.groupValues[1].uppercase()} — ляжет в «Свои»", C.Good, true)
         t.startsWith("https://") || t.startsWith("http://") -> Triple("Подписка — загружу список серверов", C.Good, true)
         t.startsWith("tuic://") -> Triple("tuic:// движок xray не знает — такой сервер не добавить", C.BadText, false)
-        Regex("^[a-z0-9]+://").containsMatchIn(t) -> Triple("Такой схемы bliss не знает", C.BadText, false)
+        Regex("^[a-z0-9]+://").containsMatchIn(t) -> Triple("Такой схемы Bliss не знает", C.BadText, false)
         else -> Triple("Не похоже на ссылку на сервер или подписку", C.N500, false)
     }
 }
@@ -436,9 +436,9 @@ fun RefusedSheet(fast: Boolean, close: () -> Unit, again: () -> Unit) {
             Text(if (fast) "Android не показал разрешение" else "VPN не разрешён", style = T.sheet)
             Text(
                 if (fast) "Окно разрешения закрылось само. Так бывает, когда у другого приложения включён «Постоянный VPN» " +
-                    "(на Samsung — и встроенный Secure Wi-Fi), или bliss открыт в рабочем профиле или Защищённой папке.\n\n" +
-                    "Откройте настройки VPN, выключите «Постоянный VPN» у другого приложения (или выберите bliss) и попробуйте снова."
-                else "Без разрешения Android bliss не может вести трафик телефона. Если нажали «Отмена» случайно — попробуйте ещё раз.",
+                    "(на Samsung — и встроенный Secure Wi-Fi), или Bliss открыт в рабочем профиле или Защищённой папке.\n\n" +
+                    "Откройте настройки VPN, выключите «Постоянный VPN» у другого приложения (или выберите Bliss) и попробуйте снова."
+                else "Без разрешения Android Bliss не может вести трафик телефона. Если нажали «Отмена» случайно — попробуйте ещё раз.",
                 style = T.body.copy(fontSize = 14.sp, color = C.N400), modifier = Modifier.padding(top = 8.dp),
             )
         }
@@ -458,7 +458,7 @@ fun PermissionSheet(close: () -> Unit, go: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Ring("busy", 76.dp) {}
             Text("Android спросит разрешение", style = T.sheet, modifier = Modifier.padding(top = 14.dp))
-            Text("bliss ведёт трафик как VPN-сервис — только так через него идёт весь телефон. " +
+            Text("Bliss ведёт трафик как VPN-сервис — только так через него идёт весь телефон. " +
                 "Нажмите «OK» в окне Android. Это один раз, потом в строке состояния будет ключик.",
                 style = T.body.copy(fontSize = 14.sp, color = C.N400), modifier = Modifier.padding(top = 8.dp))
         }

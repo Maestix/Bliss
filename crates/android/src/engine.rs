@@ -855,12 +855,12 @@ impl Engine {
                     Ok(found) => {
                         match &found {
                             Some(release) => {
-                                tracing::info!("update: bliss {} is out", release.version)
+                                tracing::info!("update: Bliss {} is out", release.version)
                             }
-                            None => tracing::info!("update: this is the newest bliss"),
+                            None => tracing::info!("update: this is the newest Bliss"),
                         }
                         if asked && found.is_none() {
-                            self.toast("Это последняя версия bliss", false, false);
+                            self.toast("Это последняя версия Bliss", false, false);
                         }
                         self.update_checked = Some(jiff::Timestamp::now().as_second());
                         self.update_problem = None;
@@ -1670,7 +1670,7 @@ impl Engine {
                 self.reparse();
                 let unread = if skipped > 0 {
                     format!(
-                        "; ещё {} bliss прочитать не может",
+                        "; ещё {} Bliss прочитать не может",
                         plural(skipped as u64, "ссылку", "ссылки", "ссылок")
                     )
                 } else {
@@ -2053,7 +2053,7 @@ impl Engine {
             .as_ref()
             .map(|r| (r.socks, Some(self.login.clone())));
         let own = self.own.clone();
-        tracing::info!("update: fetching bliss {}", release.version);
+        tracing::info!("update: fetching Bliss {}", release.version);
         tokio::spawn(async move {
             let progress = |got, _total| {
                 if let Some(own) = own.upgrade() {
