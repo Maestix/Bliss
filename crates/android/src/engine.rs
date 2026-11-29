@@ -692,6 +692,10 @@ impl Engine {
         engine.settle_protocols();
         engine.offer_quic_rule();
         engine.reparse();
+        // Servers from before the achievements open «Первый сервер».
+        if !engine.profile.servers.is_empty() {
+            let _ = engine.achievements.has_servers();
+        }
         engine
     }
 
@@ -1720,6 +1724,10 @@ impl Engine {
                     false,
                     false,
                 );
+                if !self.profile.servers.is_empty() {
+                    let opened = self.achievements.has_servers();
+                    self.opened(opened);
+                }
                 self.ping_all();
             }
         }

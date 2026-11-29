@@ -1153,6 +1153,9 @@ async fn drive(
     // An engine update under way, and whether the tunnel was up before it.
     let mut engine_updating: Option<bool> = None;
     let mut counting = Counting::new(&setup.work_dir, &tracker);
+    if !setup.servers.is_empty() {
+        let _ = counting.book.has_servers();
+    }
     frames.send_modify(|f| f.achievements = Arc::new(counting.book.view()));
     crate::updates::forget_the_old();
     frames.send_modify(|f| {
@@ -2089,6 +2092,10 @@ async fn drive(
                                 let lost = reload_servers(&mut setup, &mut selected, was, &frames);
                                 if done.asked {
                                     toaster.show(&frames, refreshed_text(&refreshed), false);
+                                }
+                                if !setup.servers.is_empty() {
+                                    let opened = counting.book.has_servers();
+                                    counting.publish(opened, &frames, &mut toaster);
                                 }
                                 // The rows came back without their numbers.
                                 sweep_servers(&setup, &frames, &probes, &checks);

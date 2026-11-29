@@ -412,6 +412,16 @@ impl Achievements {
         self.settle()
     }
 
+    /// The profile holds servers, however they came: a subscription's list
+    /// brings them without anyone adding one, and a profile from before the
+    /// achievements had them already. «Первый сервер» opens then, once.
+    pub fn has_servers(&mut self) -> Vec<&'static str> {
+        if self.saved.counts.servers > 0 {
+            return Vec::new();
+        }
+        self.note(Event::ServerAdded)
+    }
+
     /// Traffic and time since the last tick: `bytes` that went through the
     /// tunnel, `seconds` that passed with it up, and how long the current
     /// run has lasted (None while it is down).
@@ -581,6 +591,18 @@ mod tests {
         let ten = view.iter().find(|i| i.id == "gb10").unwrap();
         assert_eq!(ten.progress, "1 из 10 ГБ");
         assert_eq!(ten.permille, 100);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A subscription's servers, or ones the profile had before, open
+    /// «Первый сервер» once, and only once.
+    #[test]
+    fn servers_from_anywhere_open_the_first_server() {
+        let dir = scratch("has");
+        let mut a = Achievements::load(&dir, Platform::Android);
+        assert_eq!(a.has_servers(), ["Первый сервер"]);
+        assert!(a.has_servers().is_empty());
+        assert!(a.note(Event::ServerAdded).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

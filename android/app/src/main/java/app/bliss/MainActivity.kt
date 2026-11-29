@@ -278,7 +278,7 @@ fun App(
 fun NavBar(tab: Tab, pick: (Tab) -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(C.Surface.copy(alpha = 0.97f)).navigationBarsPadding()
-            .height(72.dp).padding(horizontal = 2.dp, vertical = 8.dp),
+            .height(72.dp).padding(vertical = 8.dp),
     ) {
         for (t in Tab.entries) {
             val on = t == tab
@@ -290,7 +290,7 @@ fun NavBar(tab: Tab, pick: (Tab) -> Unit) {
                 Tab.Settings -> Icons.Gear
             }
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable { pick(t) },
+                Modifier.weight(t.label.length + 4f).clip(RoundedCornerShape(16.dp)).clickable { pick(t) },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -299,7 +299,9 @@ fun NavBar(tab: Tab, pick: (Tab) -> Unit) {
                         .background(if (on) C.Accent.copy(alpha = 0.14f) else Color.Transparent),
                     contentAlignment = Alignment.Center,
                 ) { Ico(icon, if (on) C.Accent else C.N400) }
-                // Five tabs to 393dp: «Настройки» at 11.5sp was cut at its last letter.
+                // Each tab as wide as its label asks (the weight above): in
+                // equal fifths «Настройки» was cut on a phone narrower than
+                // 393dp, while «Ачивки» beside it had room to spare.
                 Text(t.label, maxLines = 1, softWrap = false,
                     style = T.tiny.copy(fontSize = 10.5.sp, color = if (on) C.Accent else C.N400))
             }
