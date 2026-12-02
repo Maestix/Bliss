@@ -773,3 +773,46 @@ fn short_id_may_be_absent_or_full_length() {
     assert!(ShortId::parse_hex("abc").is_err());
     assert!(ShortId::parse_hex("f56336330b3feb0102").is_err());
 }
+
+/// The server in use is found again after a subscription's update rewrote
+/// its link: a new name, a moved parameter, a new password; and not found
+/// when only a shared host or a shared name would say which.
+#[test]
+fn a_server_is_found_again_under_a_new_link() {
+    use bliss_proto::{find_again, selection_keys};
+    let t = |host: u8, pass: &str, query: &str, name: &str| {
+        format!("trojan://{pass}@203.0.113.{host}:443?{query}#{name}")
+    };
+    let q = "security=tls&sni=a.example";
+    let moved = "sni=a.example&security=tls";
+    let was = t(2, "PPPP", q, "NL%20%7C%2010%20GB");
+    let keys = selection_keys(&was);
+    let list = |links: &[String]| find_again(&keys, links.iter().map(String::as_str));
+
+    // The same link.
+    assert_eq!(list(&[t(1, "PPPP", q, "DE"), was.clone()]), Some(1));
+    // The traffic left in its name changed.
+    assert_eq!(
+        list(&[t(1, "PPPP", q, "DE"), t(2, "PPPP", q, "NL%20%7C%209%20GB")]),
+        Some(1)
+    );
+    // A parameter moved and the password changed, the name stayed.
+    assert_eq!(
+        list(&[
+            t(1, "PPPP", q, "DE"),
+            t(2, "QQQQ", moved, "NL%20%7C%2010%20GB")
+        ]),
+        Some(1)
+    );
+    // The name changed and the password too: the place alone, one server there.
+    assert_eq!(
+        list(&[t(1, "PPPP", q, "DE"), t(2, "QQQQ", q, "NL")]),
+        Some(1)
+    );
+    // Two servers at that place, neither named as it was: nobody can say.
+    assert_eq!(list(&[t(2, "QQQQ", q, "A"), t(2, "RRRR", q, "B")]), None);
+    // Gone.
+    assert_eq!(list(&[t(1, "PPPP", q, "DE"), t(3, "PPPP", q, "FI")]), None);
+    // An old `selected` file has the first key alone.
+    assert_eq!(find_again(&keys[..1], [was.as_str()]), Some(0));
+}

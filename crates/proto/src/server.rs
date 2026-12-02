@@ -41,6 +41,55 @@ pub fn link_key(link: &str) -> String {
     format!("{hash:016x}")
 }
 
+/// What a server in use is known again by when its link changes under it,
+/// most exact first: the link; the link without its `#name`; the scheme,
+/// address, port and name together; the name alone; the scheme, address and
+/// port alone. Each a key like `link_key`, so the desktop can keep them in
+/// its `selected` file without keeping the link.
+///
+/// A provider writes its list anew at every update, and many put the
+/// traffic left or a date into each server's name, or move a parameter:
+/// the server in use was looked for by its link alone, was not found, and
+/// the first in the list was taken in its place — the user found the
+/// choice reset after a while, on both programs, around a subscription's
+/// update.
+pub fn selection_keys(link: &str) -> Vec<String> {
+    let bare = link.split('#').next().unwrap_or(link);
+    let mut keys = vec![link_key(link), link_key(bare)];
+    if let Ok(server) = link.parse::<ServerConfig>() {
+        let scheme = link
+            .split("://")
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let place = format!("{scheme}://{}:{}", server.address, server.port);
+        keys.push(link_key(&format!("{place}#{}", server.tag)));
+        keys.push(link_key(&format!("#{}", server.tag)));
+        keys.push(link_key(&place));
+    }
+    keys
+}
+
+/// The link among `links` that is the server `saved` (`selection_keys` of
+/// it) once was: the most exact key that finds one. The last two, the name
+/// alone and the place alone, count only when they find exactly one, since
+/// several servers can share a host or a name.
+pub fn find_again<'a>(saved: &[String], links: impl IntoIterator<Item = &'a str>) -> Option<usize> {
+    let candidates: Vec<Vec<String>> = links.into_iter().map(selection_keys).collect();
+    for (level, key) in saved.iter().enumerate() {
+        let mut found = candidates
+            .iter()
+            .enumerate()
+            .filter(|(_, keys)| keys.get(level) == Some(key))
+            .map(|(index, _)| index);
+        let first = found.next();
+        if first.is_some() && (level < 3 || found.next().is_none()) {
+            return first;
+        }
+    }
+    None
+}
+
 impl ServerEntry {
     pub fn parse(&self) -> Result<ServerConfig, LinkError> {
         let mut cfg: ServerConfig = self.link.parse()?;

@@ -579,6 +579,9 @@ struct Engine {
     achievements: crate::achievements::Achievements,
     counted: (u64, u64),
     counted_at: Instant,
+    /// The server in use came back from its list under a link the engine
+    /// reads differently: switch to it once the list is in.
+    pending_switch: bool,
     update_checked: Option<i64>,
     /// When GitHub was last asked, tap or not.
     update_asked: i64,
@@ -677,6 +680,7 @@ impl Engine {
             ),
             counted: (0, 0),
             counted_at: Instant::now(),
+            pending_switch: false,
             update_checked: None,
             update_asked: 0,
             journals: 0,
@@ -1682,6 +1686,14 @@ impl Engine {
                     sub.name = title;
                 }
                 let name = sub.name.clone();
+                // The server in use, if it came from this list, to be found
+                // again in the new one (`bliss_proto::find_again`).
+                let was = self.selected.clone().filter(|link| {
+                    self.profile
+                        .servers
+                        .iter()
+                        .any(|e| &e.link == link && e.group.as_deref() == Some(id.as_str()))
+                });
                 self.profile
                     .servers
                     .retain(|entry| entry.group.as_deref() != Some(id.as_str()));
@@ -1706,11 +1718,33 @@ impl Engine {
                                 favorite: false,
                             }),
                     );
+                if let Some(was) = was
+                    && !self.profile.servers.iter().any(|e| e.link == was)
+                {
+                    let keys = bliss_proto::selection_keys(&was);
+                    let links = self.profile.servers.iter().map(|e| e.link.as_str());
+                    if let Some(index) = bliss_proto::find_again(&keys, links) {
+                        let now = self.profile.servers[index].link.clone();
+                        tracing::info!(
+                            "subscription {name}: the server in use came back under a new link"
+                        );
+                        let bare = |link: &str| link.split('#').next().unwrap_or(link).to_owned();
+                        let moved = bare(&now) != bare(&was);
+                        self.remember(now);
+                        // The engine reads every part of a link but its name.
+                        if moved && self.running.is_some() {
+                            self.pending_switch = true;
+                        }
+                    }
+                }
                 if self.selected.is_none() {
                     self.selected = self.profile.servers.first().map(|e| e.link.clone());
                 }
                 self.save();
                 self.reparse();
+                if std::mem::take(&mut self.pending_switch) && self.running.is_some() {
+                    self.switch();
+                }
                 let unread = if skipped > 0 {
                     format!(
                         "; ещё {} Bliss прочитать не может",

@@ -891,13 +891,12 @@ fn server_rows(profile: &Profile, servers: &[ServerConfig], selected: usize) -> 
 /// is none, or it is gone. bliss started on the first server every time, so
 /// a server picked in the window lasted only until bliss closed.
 pub fn remembered_selection(profile: &Profile, work_dir: &Path) -> usize {
-    let Ok(key) = std::fs::read_to_string(work_dir.join(SELECTED)) else {
+    let Ok(text) = std::fs::read_to_string(work_dir.join(SELECTED)) else {
         return 0;
     };
-    links_of(profile)
-        .iter()
-        .position(|link| bliss_proto::link_key(link) == key.trim())
-        .unwrap_or(0)
+    // One key a line, most exact first; a file from before has the first.
+    let saved: Vec<String> = text.lines().map(|line| line.trim().to_owned()).collect();
+    bliss_proto::find_again(&saved, links_of(profile).iter().map(String::as_str)).unwrap_or(0)
 }
 
 /// Keep the server in use for the next run (`remembered_selection`). Its key,
@@ -907,7 +906,8 @@ fn remember_selection(setup: &Setup, selected: usize) {
     let Some(link) = links_of(&setup.profile).get(selected).cloned() else {
         return;
     };
-    if let Err(e) = std::fs::write(setup.work_dir.join(SELECTED), bliss_proto::link_key(&link)) {
+    let keys = bliss_proto::selection_keys(&link).join("\n");
+    if let Err(e) = std::fs::write(setup.work_dir.join(SELECTED), keys) {
         tracing::warn!("the server in use was not remembered: {e}");
     }
 }
@@ -3048,10 +3048,23 @@ fn reload_servers(
     frames: &watch::Sender<Frame>,
 ) -> bool {
     let (servers, _) = setup.profile.parse_servers();
-    let found = was
-        .as_ref()
-        .and_then(|link| links_of(&setup.profile).iter().position(|l| l == link));
-    let lost = was.is_some() && found.is_none();
+    let links = links_of(&setup.profile);
+    // The server in use, found again even when a subscription's update
+    // rewrote its link (`bliss_proto::find_again`).
+    let found = was.as_ref().and_then(|link| {
+        bliss_proto::find_again(
+            &bliss_proto::selection_keys(link),
+            links.iter().map(String::as_str),
+        )
+    });
+    // Lost — the tunnel moves — unless what was found differs in its name
+    // alone, which the engine never reads.
+    let bare = |link: &str| link.split('#').next().unwrap_or(link).to_owned();
+    let lost = match (&was, found.and_then(|index| links.get(index))) {
+        (None, _) => false,
+        (Some(_), None) => true,
+        (Some(was), Some(now)) => bare(was) != bare(now),
+    };
     *selected = found.unwrap_or(0);
     setup.servers = servers;
     remember_selection(setup, *selected);
@@ -4779,7 +4792,20 @@ mod tests {
             3,
             "among the servers that parse"
         );
-        profile.servers.retain(|e| e.link != link(3));
+        // A subscription's update wrote its name anew (the traffic left in
+        // it): still the same server.
+        let renamed = link(3).replace("#s3", "#s3%20%7C%2042%20GB");
+        for e in &mut profile.servers {
+            if e.link == link(3) {
+                e.link = renamed.clone();
+            }
+        }
+        assert_eq!(
+            remembered_selection(&profile, &dir),
+            3,
+            "the name moved, the server did not"
+        );
+        profile.servers.retain(|e| e.link != renamed);
         assert_eq!(remembered_selection(&profile, &dir), 0, "gone: the first");
         let _ = std::fs::remove_dir_all(dir);
     }

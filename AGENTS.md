@@ -780,6 +780,17 @@ These cost the most time on this project. None of them announce themselves.
   tap alone and «Автовыбор», a failover or a network's rule moved the server
   without it (`remember` in its engine). `bliss run` without `--server` takes
   it up as well (`the_server_in_use_outlives_a_restart`, both platforms).
+  **A server is found again when its link changes** (`bliss_proto::
+  selection_keys`, `find_again`): a provider writes its list anew at every
+  update, often with the traffic left or a date in each name, and the
+  server in use, looked for by its exact link, was not found and the first
+  in the list took its place — the user saw the choice reset after a
+  while, on both programs. Now the link, the link without its name, the
+  place and name, the name alone and the place alone are tried in that
+  order, the last two only when they find exactly one server; `selected`
+  on the desktop holds those five keys, a line each (an old file's single
+  key still reads). The tunnel moves only when the link found differs
+  past its name (`a_server_is_found_again_under_a_new_link`).
 - **The rule sets are managed as on the phone** (`rule_sets.rs`, the
   settings screen's «Гео-файлы», `Command::GeoUpdate`/`GeoAuto`/`GeoDone`):
   three sources (Loyalsoldier, runetfreedom, v2fly), the choice and the
