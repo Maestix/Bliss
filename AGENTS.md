@@ -92,8 +92,8 @@ The long-form plan, in Russian, lives outside the repo at
 | `crates/openvpn` | `bliss-openvpn` | the work VPN: the profile rewritten to serve bliss's rules (`profile.rs`), OpenVPN's interactive service and, on Linux, `pkexec` (`service.rs`), its management interface (`management.rs`), one connection from start to finish (`session.rs`) |
 | `crates/xray` | `bliss-xray` | xray config generation for every protocol and transport, written for the engine's version (`config.rs`), process supervision tied to bliss's life — a Job Object, on Linux the parent-death signal (`job.rs`) — GitHub downloader; `tests/engine.rs` carries every kind of link end to end through a real xray (§2) |
 | `crates/tun` | `bliss-tun` | stage 2: `wintun.dll` carried inside the binary (`lib.rs`), the adapter (`device.rs`; Linux's own TUN device, `linux_device.rs`), the machine's addresses and routes (`net.rs`; over netlink, `linux_net.rs`), packets turned into connections and flows (`stack.rs`), and the lookups answered with addresses read back as names, where bliss is the DNS server (`names.rs`, Android's only so far); `tests/netns.rs` carries a connection and a datagram through Linux's device in a namespace of its own (§2) |
-| `crates/app` | `bliss` (binary) | CLI (`main.rs`), engine thread (`engine.rs`), Dioxus window (`ui.rs`), Linux's tray (`tray_linux.rs`) and single window (`instance.rs`), the profile and every change the window makes to it (`profile_file.rs`), rule conditions as typed (`rule_text.rs`), subscriptions (`subscription.rs`), the rule sets' sources and fetch (`rule_sets.rs`, shared with the phone), starting with the session (`startup.rs`), log ring buffer (`logs.rs`), clipboard, the stand-ins that keep libxdo out of Linux's binary (`no_xdo.rs`, guarded by `tests/libraries.rs`) |
-| `crates/android` | `bliss-android` | the tunnel's engine on Android, `libbliss.so`: its own loop (`engine.rs`), the JSON-lines socket the screens use (`protocol.rs`, `tests/socket.rs`), the three JNI calls and the one back, `ownerOf` (`android.rs`), the rule sets fetched from GitHub (`geo.rs`), and the desktop's `subscription.rs`, `rule_sets.rs` and `rule_text.rs` by `#[path]`; the app around it is the Gradle project in `android/` (docs/android-stack.md) |
+| `crates/app` | `bliss` (binary) | CLI (`main.rs`), engine thread (`engine.rs`), Dioxus window (`ui.rs`), Linux's tray (`tray_linux.rs`) and single window (`instance.rs`), the profile and every change the window makes to it (`profile_file.rs`), rule conditions as typed (`rule_text.rs`), subscriptions (`subscription.rs`), the rule sets' sources and fetch (`rule_sets.rs`, shared with the phone), bliss's own updates (`updates.rs`, shared with the phone), achievements (`achievements.rs`, shared with the phone), QR codes made and read (`qr.rs`), countries' names for geoip (`countries.rs`), starting with the session (`startup.rs`), log ring buffer (`logs.rs`), clipboard, the stand-ins that keep libxdo out of Linux's binary (`no_xdo.rs`, guarded by `tests/libraries.rs`) |
+| `crates/android` | `bliss-android` | the tunnel's engine on Android, `libbliss.so`: its own loop (`engine.rs`), the JSON-lines socket the screens use (`protocol.rs`, `tests/socket.rs`), the three JNI calls and the one back, `ownerOf` (`android.rs`), the rule sets fetched from GitHub (`geo.rs`), and the desktop's `subscription.rs`, `rule_sets.rs`, `rule_text.rs`, `updates.rs` and `achievements.rs` by `#[path]` — a change to any of them builds into the phone too; the app around it is the Gradle project in `android/` (docs/android-stack.md) |
 | `crates/spike` | `bliss-spike` | renderer measurement (WebView2 vs Blitz), not in `default-members`; build with `cargo build -p bliss-spike --profile spike`; results in `docs/spike-1.0-renderer.md` |
 
 **The seam:** `bliss-core` and `bliss-proto` never depend on `bliss-xray`; only
@@ -132,7 +132,7 @@ Runtime paths on Linux, the same calls (`directories`) giving XDG's folders:
 - profile: `~/.config/bliss/bliss.toml`
 - work dir: `~/.local/share/bliss` — `xray` (no `.exe`, unpacked with its
   exec bit), the rule sets, `xray.json`, `bliss.log`,
-  `system-proxy-backup.txt`, `selected`; no `openvpn\` files: the profile goes to OpenVPN
+  `system-proxy-backup.txt`, `selected`, `geo-updated`, `achievements.json`; no `openvpn\` files: the profile goes to OpenVPN
   on its standard input
 - WebKit's own data: `~/.cache/<exe stem>/webview` (`linux_config` in ui.rs)
   — left to itself WebKit writes into `~/.local/share/<program>`, which for
@@ -150,7 +150,7 @@ Runtime paths on Linux, the same calls (`directories`) giving XDG's folders:
 ```bash
 cargo fmt --all
 cargo clippy --all-targets   # no warnings (default members; --workspace adds the spike)
-cargo test                   # default members, ~240 tests
+cargo test                   # default members
 cargo build -p bliss         # target/debug/bliss.exe
 ```
 
@@ -238,7 +238,7 @@ cargo build -p bliss         # target/debug/bliss.exe
   not install over them, so phones uninstall bliss once and install again.
   Checked here: the `.deb` built from this container's build installed
   through apt with its capability and came off clean, and the APK signed
-  with the committed key. First run on 5 November, v0.5.0: every job green
+  with the release key. First run on 5 November, v0.5.0: every job green
   at the first try (Linux 5 min, Android 8, Windows 14; 9 min in all with
   the caches warm). **The tag is the user's to push**: from the cloud
   container a tag push is refused (403) and so is a force push, so a
@@ -335,7 +335,7 @@ cargo finds by walking up from `/mnt/c/...` (§3, trap 11):
 ```bash
 cd /mnt/c/Users/Maestix/Desktop/Projects/Rust/bliss
 export CARGO_TARGET_DIR=$HOME/bliss-target RUSTC_WRAPPER= CARGO_BUILD_RUSTC_WRAPPER=
-cargo +1.97.0 test --workspace --exclude bliss-spike   # ~260 tests
+cargo +1.97.0 test --workspace --exclude bliss-spike
 cargo +1.97.0 test -p bliss-tun --test netns -- --ignored --nocapture
 cargo +1.97.0 build --release -p bliss   # $HOME/bliss-target/release/bliss, 16 MB
 ```
@@ -1131,8 +1131,10 @@ now reads back empty** (`dioxus-interpreter-js` 0.7.10, `setAttributeInner`, cas
 7. The window never touches tokio. The engine thread publishes a `Frame` on a
    watch channel; the UI sends `Command`s through `Controller`.
 8. **Pictures and the font ship inside the binary, in the stylesheets.** `STYLES`
-   in `ui.rs` replaces `url(status-card.jpg)`, `url(rail-cat.jpg)` and
-   `url(tray-bunny.jpg)` in `app.css`, and `THEME_STYLES`
+   in `ui.rs` replaces `url(status-card.jpg)`, `url(rail-cat.jpg)`,
+   `url(tray-bunny.jpg)` and `url(bliss-mark.png)` in `app.css` and adds a
+   class `.ach-pic-<name>` for each achievement's picture
+   (`ACHIEVEMENT_PICTURES`), and `THEME_STYLES`
    replaces `url(comfortaa.woff2)` in `theme.css`, with base64 data URIs, once.
    Each url() must appear in its file exactly once, comments included — a
    comment naming the scene was replaced too, and tripped
@@ -2429,8 +2431,7 @@ lookups and xray's kept off it (the name out of the connection, SNI and
 that owns the adapter and the routes, so TUN no longer needs all of bliss
 elevated; IPv6 in the TUN, either carried or blocked; renaming servers;
 turning a link that asks for an unchecked certificate into a pinned one (xray
-no longer has `allowInsecure`, §10); the rest of the settings screen (ports, the
-engine — updating it, since the button only installs a missing one); an idle
+no longer has `allowInsecure`, §10); the rest of the settings screen (ports); an idle
 timeout for half-open connections; the first-run wizard (1.8); the 12-hour
 memory run. The window's install has been run against a dead proxy only: a
 real download from GitHub through it has not been made.
@@ -2596,8 +2597,8 @@ GTK, libsoup and the rest), and optionally `libayatana-appindicator3-1`
 (Arch: `libayatana-appindicator`) for the tray — on GNOME with the
 AppIndicator extension too (`gnome-shell-extension-appindicator`) —,
 `openvpn` and polkit for the work VPN, and `setcap cap_net_admin+ep` on the
-binary for TUN. Nothing is packaged
-yet: no `.deb`, and no AppImage (whose mount ignores file capabilities, so TUN
+binary for TUN. The release builds a `.deb` (§2, `packaging/linux/make-deb.sh`)
+and no AppImage (whose mount ignores file capabilities, so TUN
 would need another way there; the autostart entry names the AppImage's own
 file, from `APPIMAGE`, rather than its mount). The settings screen puts
 bliss in the application menu on a click — «Значок в меню приложений»,
