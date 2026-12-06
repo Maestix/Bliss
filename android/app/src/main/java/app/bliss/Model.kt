@@ -36,6 +36,8 @@ data class Frame(
     val log: List<String>? = null,
     val toast: Toast? = null,
     val engine: String = "",
+    /** A newer xray-core, and whether the one in use was downloaded. */
+    val engineUpdate: EngineView = EngineView(),
     val canRestore: Boolean = false,
     val ticket: Long = 0,
     val holding: Boolean = false,
@@ -84,6 +86,15 @@ data class UpdateView(
     val version: String? = null, val page: String? = null, val notes: String = "", val size: Long = 0,
     val phase: String = "idle", val got: Long = 0, val apk: String? = null, val problem: String? = null,
     val checked: Long? = null,
+)
+
+/**
+ * xray-core beside the APK's (crates/android/src/protocol.rs, `EngineView`):
+ * `phase` is "idle", "checking", "downloading" or "failed".
+ */
+data class EngineView(
+    val downloaded: Boolean = false, val offer: String? = null, val phase: String = "idle",
+    val percent: Int? = null, val problem: String? = null,
 )
 
 data class GeoSource(val key: String, val name: String, val about: String)
@@ -192,6 +203,9 @@ fun applyPatch(prev: Frame, o: JSONObject): Frame {
             "log" -> f.copy(log = if (o.isNull(key)) null else o.optJSONArray(key).strings())
             "toast" -> f.copy(toast = o.optJSONObject(key)?.let { Toast(it.getLong("id"), it.getString("text"), it.optBoolean("bad"), it.optBoolean("undo")) })
             "engine" -> f.copy(engine = o.optString(key))
+            "engine_update" -> f.copy(engineUpdate = o.optJSONObject(key)?.let { e ->
+                EngineView(e.optBoolean("downloaded"), e.str("offer"), e.optString("phase", "idle"), e.int("percent"), e.str("problem"))
+            } ?: EngineView())
             "can_restore" -> f.copy(canRestore = o.optBoolean(key))
             "ticket" -> f.copy(ticket = o.optLong(key))
             "holding" -> f.copy(holding = o.optBoolean(key))

@@ -45,6 +45,8 @@ pub struct Frame {
     pub toast: Option<Toast>,
     /// "xray 26.3.27", once it has been asked.
     pub engine: String,
+    /// A newer xray-core, and the one Bliss downloaded.
+    pub engine_update: EngineView,
     /// Whether a deleted server or subscription can still be given back.
     pub can_restore: bool,
     /// The newest TUN descriptor the engine has taken, by the ticket `connect`
@@ -148,6 +150,20 @@ pub struct UpdateView {
     pub problem: Option<String>,
     /// When GitHub was last asked, in seconds since 1970.
     pub checked: Option<i64>,
+}
+
+/// xray-core beside the APK's: on the phone it can only be run through
+/// Android's loader (`bliss_xray`'s `engine_command`).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct EngineView {
+    /// The engine in use is one Bliss downloaded, not the APK's.
+    pub downloaded: bool,
+    /// A newer version on GitHub, once asked.
+    pub offer: Option<String>,
+    /// "idle", "checking", "downloading" or "failed".
+    pub phase: &'static str,
+    pub percent: Option<u8>,
+    pub problem: Option<String>,
 }
 
 /// The rule sets: where from, what is here, and a fetch under way.
@@ -388,6 +404,12 @@ pub enum UiCommand {
     UpdateCheck,
     /// Fetch the newer APK, checked, for the installer.
     UpdateFetch,
+    /// Ask GitHub for a newer xray-core.
+    EngineCheck,
+    /// Fetch the offered xray-core and move the tunnel onto it.
+    EngineUpdate,
+    /// Let the downloaded xray-core go and use the APK's again.
+    EngineBundled,
     /// Fetch the rule sets, from another source when one is named.
     GeoUpdate {
         source: Option<String>,

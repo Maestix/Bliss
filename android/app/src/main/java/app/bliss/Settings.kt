@@ -48,6 +48,7 @@ fun Settings(frame: Frame, c: Commands, openTraffic: () -> Unit, openNetwork: (S
 
         NetworksCard(frame, openNetwork)
         UpdateCard(frame.update, c)
+        EngineCard(frame.engine, frame.engineUpdate, c)
         GeoCard(frame.geo, c)
         Section("Запуск и защита") {
             Row(
@@ -157,6 +158,46 @@ private fun UpdateCard(update: UpdateView, c: Commands) {
                 wanted = true
                 c("update_fetch")
             }
+        }
+    }
+}
+
+/**
+ * xray-core: the one in use, a newer one on GitHub on a tap, as on the
+ * desktop, and the way back to the APK's own. A downloaded engine is run
+ * through Android's loader; one the phone will not run is never put in place.
+ */
+@Composable
+private fun EngineCard(engine: String, view: EngineView, c: Commands) {
+    val busy = view.phase == "checking" || view.phase == "downloading"
+    Section("Движок") {
+        Text(
+            (if (engine.isEmpty()) "xray-core" else engine.replace("xray", "xray-core")) +
+                if (view.downloaded) " · скачанный" else " · встроенный",
+            style = T.body,
+        )
+        Text(
+            when {
+                view.phase == "checking" -> "Спрашиваю GitHub…"
+                view.phase == "downloading" -> "Скачиваю… ${view.percent ?: 0}%"
+                view.phase == "failed" -> "Не вышло: ${view.problem ?: ""}"
+                view.offer != null -> "Вышла версия ${view.offer}"
+                else -> "Обновляется вместе с Bliss или здесь, по кнопке"
+            },
+            style = T.small.copy(color = if (view.phase == "failed") C.BadText else C.N400),
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        val offer = view.offer
+        if (offer == null) {
+            Btn("Проверить движок", icon = Icons.Refresh, enabled = !busy,
+                modifier = Modifier.padding(top = 10.dp).fillMaxWidth()) { c("engine_check") }
+        } else {
+            Btn("Обновить движок до $offer", icon = Icons.Refresh, enabled = !busy,
+                modifier = Modifier.padding(top = 10.dp).fillMaxWidth()) { c("engine_update") }
+        }
+        if (view.downloaded) {
+            Btn("Вернуть встроенный", accent = false, enabled = !busy,
+                modifier = Modifier.padding(top = 8.dp).fillMaxWidth()) { c("engine_bundled") }
         }
     }
 }

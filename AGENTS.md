@@ -2098,9 +2098,22 @@ table.
   (`managed_engine`). The first version deadlocked the engine loop: an
   `if let` held `frames.borrow()` across a `send_modify` on the same
   watch — read such a value into a local first. **On Android xray ships
-  in the APK** (`libxray.so`, `XRAY_VERSION` in `android/build-native.sh`)
-  and moves only with bliss: Android 10 and later run nothing an app
-  downloads into its own folders.
+  in the APK** (`libxray.so`, `XRAY_VERSION` in `android/build-native.sh`),
+  and since 6 December can be updated from the settings' «Движок» card as
+  on the desktop (`check_engine`, `fetch_engine`, `EngineView`): XTLS's
+  `Xray-android-arm64-v8a.zip`, built with cgo against Android's libc as
+  the APK's copy is, checked by its sums, unpacked alone into
+  `files/xray-new` and renamed to `files/xray` once it has answered
+  `version`. Android 10 and later refuse to `exec` a file in an app's own
+  folders, so a downloaded engine is run as an argument of the system's
+  loader, `/system/bin/linker64` (`engine_command` in process.rs; Termux's
+  way), and is kept read-only. It is used while it is there; at every start
+  of the tunnel's process `settle_engine` lets it go when it does not
+  answer or is no newer than the APK's, so an update of Bliss that brings a
+  newer one wins; «Вернуть встроенный» lets it go by hand
+  (`a_downloaded_engine_is_kept_only_while_it_is_newer`). An update moves a
+  running tunnel onto it (`switch`). The loader's run was not seen here —
+  no phone or emulator in the container; the user's phone is its first test.
 - **Downloads are timed by silence**, not length: 20 s to connect and 60 s
   without a byte. The 300 s on the whole request cut off a 15 MB archive on
   any link under 50 KB/s.

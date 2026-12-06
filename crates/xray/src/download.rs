@@ -36,10 +36,15 @@ const ASSET: &str = "Xray-windows-64.zip";
 const ASSET: &str = "Xray-windows-arm64-v8a.zip";
 #[cfg(all(windows, target_arch = "x86"))]
 const ASSET: &str = "Xray-windows-32.zip";
-#[cfg(all(unix, target_arch = "x86_64"))]
+#[cfg(all(unix, not(target_os = "android"), target_arch = "x86_64"))]
 const ASSET: &str = "Xray-linux-64.zip";
-#[cfg(all(unix, target_arch = "aarch64"))]
+#[cfg(all(unix, not(target_os = "android"), target_arch = "aarch64"))]
 const ASSET: &str = "Xray-linux-arm64-v8a.zip";
+/// Built against Android's libc with cgo, as the APK's own copy is, so that
+/// names resolve through Android's resolver; a PIE for `/system/bin/linker64`,
+/// which is how the phone runs it (`process::engine_command`).
+#[cfg(all(target_os = "android", target_arch = "aarch64"))]
+const ASSET: &str = "Xray-android-arm64-v8a.zip";
 
 /// The engine's file name, in the archive and in the work dir.
 pub const ENGINE_FILE: &str = if cfg!(windows) { "xray.exe" } else { "xray" };
@@ -47,7 +52,14 @@ pub const ENGINE_FILE: &str = if cfg!(windows) { "xray.exe" } else { "xray" };
 /// Files worth keeping out of the archive. The geo databases are the routing
 /// rule sets for stage 1.5; taking them now costs nothing and saves a second
 /// download later.
-const WANTED: &[&str] = &[ENGINE_FILE, "geoip.dat", "geosite.dat"];
+///
+/// The phone keeps its rule sets apart (its `geo.rs`) and its engine reads
+/// none, so it takes the engine alone: 30 MB it would never open.
+const WANTED: &[&str] = if cfg!(target_os = "android") {
+    &[ENGINE_FILE]
+} else {
+    &[ENGINE_FILE, "geoip.dat", "geosite.dat"]
+};
 
 /// The most an archive may weigh. Xray-windows-64.zip is about 15 MB; the
 /// length the server announces is checked before anything is read or

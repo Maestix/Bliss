@@ -99,7 +99,7 @@ impl Xray {
                 source,
             })?;
 
-        let mut command = Command::new(exe);
+        let mut command = engine_command(exe);
         command
             .arg("run")
             .arg("-c")
@@ -286,6 +286,27 @@ where
     });
 }
 
+/// The command that runs the engine at `exe`.
+///
+/// On a phone, an engine Bliss downloaded is run by Android's own loader:
+/// Android 10 and later refuse to `exec` a file in an app's own folders, but
+/// the loader, a system file, may map one, which is how such an engine runs
+/// at all (Termux runs its programs the same way). The APK's own copy,
+/// `libxray.so`, sits where Android lets a file be run, and runs as itself.
+pub(crate) fn engine_command(exe: &Path) -> Command {
+    #[cfg(target_os = "android")]
+    if exe.extension().is_none_or(|ext| ext != "so") {
+        let mut command = Command::new(ANDROID_LOADER);
+        command.arg(exe);
+        return command;
+    }
+    Command::new(exe)
+}
+
+/// Android's loader for 64-bit programs.
+#[cfg(target_os = "android")]
+const ANDROID_LOADER: &str = "/system/bin/linker64";
+
 /// Ask the binary what it is, and refuse early if it cannot do the job.
 pub async fn check_version(exe: &Path, needs: Option<Version>) -> Result<Version, XrayError> {
     check_version_within(exe, needs, VERSION_WAIT).await
@@ -306,7 +327,7 @@ async fn check_version_within(
         return Err(XrayError::NotFound(exe.to_path_buf()));
     }
 
-    let mut command = Command::new(exe);
+    let mut command = engine_command(exe);
     command.arg("version");
     // A child left to run after the wait gave up on it is a process nobody owns.
     command.kill_on_drop(true);

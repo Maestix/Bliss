@@ -53,8 +53,24 @@ impl Paths {
     fn selected(&self) -> PathBuf {
         self.files.join("selected")
     }
+    /// The engine in use: one Bliss downloaded (`own_engine`) while it is
+    /// there, else the APK's. A downloaded one is kept only while it is
+    /// newer than the APK's and answers (`settle_engine`).
     fn engine(&self) -> PathBuf {
+        let own = self.own_engine();
+        if own.is_file() {
+            own
+        } else {
+            self.bundled_engine()
+        }
+    }
+    fn bundled_engine(&self) -> PathBuf {
         self.libs.join("libxray.so")
+    }
+    /// Named `xray`, not `….so`: `bliss_xray` runs it through Android's
+    /// loader, since Android runs nothing an app downloaded by itself.
+    fn own_engine(&self) -> PathBuf {
+        self.files.join("xray").join(bliss_xray::ENGINE_FILE)
     }
     fn work(&self) -> PathBuf {
         self.files.join("engine")
@@ -125,6 +141,11 @@ pub enum Cmd {
     /// The APK's fetch: bytes so far, then the checked file or why not.
     UpdateProgress(u64),
     UpdateDone(Result<PathBuf, String>),
+    /// GitHub's answer about a newer xray-core than the one in use.
+    EngineChecked(Result<Option<bliss_xray::Release>, String>),
+    /// The engine's fetch: its percent, then the version now in place.
+    EngineProgress(u8),
+    EngineFetched(Result<bliss_xray::Version, String>),
 }
 
 /// A tunnel that is up: the stack reading the TUN, and which server's
@@ -574,6 +595,12 @@ struct Engine {
     update_got: u64,
     update_apk: Option<PathBuf>,
     update_problem: Option<String>,
+    /// A newer xray-core on GitHub, and how far its fetch has come
+    /// (`Frame::engine_update`).
+    engine_offer: Option<bliss_xray::Release>,
+    engine_phase: &'static str,
+    engine_percent: Option<u8>,
+    engine_problem: Option<String>,
     /// The achievements' book, and the tracker's bytes and refusals as it
     /// was last told them (`count`).
     achievements: crate::achievements::Achievements,
@@ -674,6 +701,10 @@ impl Engine {
             update_got: 0,
             update_apk: None,
             update_problem: None,
+            engine_offer: None,
+            engine_phase: "idle",
+            engine_percent: None,
+            engine_problem: None,
             achievements: crate::achievements::Achievements::load(
                 &files_dir,
                 crate::achievements::Platform::Android,
@@ -711,6 +742,7 @@ impl Engine {
         mut commands: mpsc::UnboundedReceiver<Cmd>,
         mut watching: watch::Receiver<usize>,
     ) {
+        self.version = settle_engine(&self.paths).await;
         self.publish();
         self.refresh_stale();
         let mut ticker = tokio::time::interval(Duration::from_secs(1));
@@ -899,6 +931,54 @@ impl Engine {
                             self.update_phase = "failed";
                             self.update_problem = Some(why);
                         }
+                    }
+                }
+            }
+            Cmd::EngineChecked(found) => {
+                self.engine_phase = "idle";
+                match found {
+                    Ok(Some(release)) => {
+                        tracing::info!("engine: xray-core {} is out", release.version());
+                        self.engine_problem = None;
+                        self.engine_offer = Some(release);
+                    }
+                    Ok(None) => {
+                        tracing::info!("engine: this is the newest xray-core");
+                        self.engine_problem = None;
+                        self.engine_offer = None;
+                        self.toast("Это последняя версия xray-core", false, false);
+                    }
+                    Err(why) => {
+                        tracing::warn!("engine: GitHub was not asked: {why}");
+                        self.engine_phase = "failed";
+                        self.engine_problem = Some(why);
+                    }
+                }
+            }
+            Cmd::EngineProgress(percent) => {
+                if self.engine_phase == "downloading" {
+                    self.engine_percent = Some(percent);
+                }
+            }
+            Cmd::EngineFetched(result) => {
+                self.engine_percent = None;
+                match result {
+                    Ok(version) => {
+                        tracing::info!("engine: xray-core {version} is in place");
+                        self.engine_phase = "idle";
+                        self.engine_offer = None;
+                        self.engine_problem = None;
+                        self.version = Some(version);
+                        self.toast(&format!("Движок обновлён: xray {version}"), false, false);
+                        // The tunnel moves onto it at once, on the same server.
+                        if self.running.is_some() {
+                            self.switch();
+                        }
+                    }
+                    Err(why) => {
+                        tracing::warn!("engine: not updated: {why}");
+                        self.engine_phase = "failed";
+                        self.engine_problem = Some(why);
                     }
                 }
             }
@@ -1104,6 +1184,9 @@ impl Engine {
                 }
             }
             UiCommand::UpdateFetch => self.fetch_update(),
+            UiCommand::EngineCheck => self.check_engine(),
+            UiCommand::EngineUpdate => self.fetch_engine(),
+            UiCommand::EngineBundled => self.bundled_engine(),
             UiCommand::GeoUpdate { source } => {
                 if let Some(source) = source {
                     self.settings.geo_source = geo::source(&source).key.to_owned();
@@ -2162,6 +2245,118 @@ impl Engine {
         });
     }
 
+    /// Ask GitHub for an xray-core newer than the one in use: on a tap only,
+    /// as the desktop does (AGENTS.md §10).
+    fn check_engine(&mut self) {
+        if matches!(self.engine_phase, "checking" | "downloading") {
+            return;
+        }
+        self.engine_phase = "checking";
+        self.engine_problem = None;
+        let current = self.version;
+        let paths = self.paths.clone();
+        let via = self.via();
+        let own = self.own.clone();
+        tracing::info!("engine: asking GitHub about xray-core");
+        tokio::spawn(async move {
+            let current = match current {
+                Some(version) => Ok(version),
+                None => bliss_xray::check_version(&paths.engine(), None)
+                    .await
+                    .map_err(|_| "не удалось узнать версию движка".to_owned()),
+            };
+            let found = match current {
+                Ok(current) => {
+                    let mut found = newest_engine(via.clone()).await;
+                    if found.is_err() && via.is_some() {
+                        found = newest_engine(None).await;
+                    }
+                    found.map(|release| {
+                        release.filter(|r| {
+                            bliss_xray::Version::parse(r.version()).is_some_and(|v| v > current)
+                        })
+                    })
+                }
+                Err(why) => Err(why),
+            };
+            if let Some(own) = own.upgrade() {
+                let _ = own.send(Cmd::EngineChecked(found));
+            }
+        });
+    }
+
+    /// Fetch the offered xray-core, checked against its sums, and put it in
+    /// place once it has answered through Android's loader; the APK's copy
+    /// stays, for when this one is let go.
+    fn fetch_engine(&mut self) {
+        if matches!(self.engine_phase, "checking" | "downloading") {
+            return;
+        }
+        let Some(release) = self.engine_offer.clone() else {
+            return;
+        };
+        self.engine_phase = "downloading";
+        self.engine_percent = Some(0);
+        self.engine_problem = None;
+        let paths = self.paths.clone();
+        let via = self.via();
+        let own = self.own.clone();
+        tracing::info!("engine: fetching xray-core {}", release.version());
+        tokio::spawn(async move {
+            let mut result = install_engine(&release, &paths, via.clone(), &own).await;
+            if result.is_err() && via.is_some() {
+                result = install_engine(&release, &paths, None, &own).await;
+            }
+            if let Some(own) = own.upgrade() {
+                let _ = own.send(Cmd::EngineFetched(result));
+            }
+        });
+    }
+
+    /// Back to the APK's xray-core: the downloaded one goes, and the tunnel
+    /// moves onto the APK's.
+    fn bundled_engine(&mut self) {
+        if self.engine_phase == "downloading" || !self.paths.own_engine().exists() {
+            return;
+        }
+        let _ = std::fs::remove_dir_all(self.paths.files.join("xray"));
+        tracing::info!("engine: back to the APK's xray-core");
+        self.version = None;
+        self.engine_offer = None;
+        self.engine_phase = "idle";
+        self.engine_problem = None;
+        let paths = self.paths.clone();
+        let own = self.own.clone();
+        tokio::spawn(async move {
+            if let Ok(version) = bliss_xray::check_version(&paths.engine(), None).await
+                && let Some(own) = own.upgrade()
+            {
+                let _ = own.send(Cmd::Version(version));
+            }
+        });
+        self.toast("Движок снова встроенный", false, false);
+        if self.running.is_some() {
+            self.switch();
+        }
+    }
+
+    /// Through the tunnel while it is up, with the run's login.
+    fn via(&self) -> Option<(SocketAddr, Option<bliss_core::Login>)> {
+        self.running
+            .as_ref()
+            .map(|r| (r.socks, Some(self.login.clone())))
+    }
+
+    fn engine_view(&self) -> crate::protocol::EngineView {
+        crate::protocol::EngineView {
+            downloaded: self.paths.own_engine().is_file(),
+            offer: self.engine_offer.as_ref().map(|r| r.version().to_owned()),
+            phase: self.engine_phase,
+            percent: self.engine_percent,
+            problem: self.engine_problem.clone(),
+        }
+    }
+
     fn update_view(&self) -> crate::protocol::UpdateView {
         crate::protocol::UpdateView {
             version: self.update.as_ref().map(|r| r.version.clone()),
@@ -2934,6 +3129,7 @@ impl Engine {
                 .version
                 .map(|v| format!("xray {v}"))
                 .unwrap_or_default(),
+            engine_update: self.engine_view(),
             can_restore: self.trash.is_some(),
             ticket: self.ticket,
             holding: self.running.is_some() || self.state == State::Busy,
@@ -3054,6 +3250,137 @@ fn silent(server: &ServerConfig, e: &str) -> String {
 /// Start xray for one server on the bridge port, once the engine before it
 /// there is gone; answer its SOCKS address and its version. Called in the
 /// port's turn (`Port::queue`).
+/// The engine to start with, and its version: a downloaded xray-core is kept
+/// only while it answers through Android's loader and is newer than the
+/// APK's — an update of Bliss that brings a newer one, or a phone that will
+/// not run it, lets it go, and the APK's is used.
+async fn settle_engine(paths: &Paths) -> Option<bliss_xray::Version> {
+    let bundled = bliss_xray::check_version(&paths.bundled_engine(), None)
+        .await
+        .ok();
+    let own = paths.own_engine();
+    if !own.is_file() {
+        return bundled;
+    }
+    match bliss_xray::check_version(&own, None).await {
+        Ok(version) if bundled.is_none_or(|b| version > b) => {
+            tracing::info!("engine: the downloaded xray-core {version}");
+            Some(version)
+        }
+        found => {
+            match found {
+                Ok(version) => tracing::info!(
+                    "engine: the APK's xray-core is as new as the downloaded {version}; it goes"
+                ),
+                Err(e) => tracing::warn!(
+                    "engine: the downloaded xray-core does not run here, so it goes: {e}"
+                ),
+            }
+            let _ = std::fs::remove_dir_all(paths.files.join("xray"));
+            bundled
+        }
+    }
+}
+
+/// The release the desktop's «Обновить движок» would take: the newest
+/// stable, or the newest of any kind when none of the recent ones is.
+async fn newest_engine(
+    via: Option<(SocketAddr, Option<bliss_core::Login>)>,
+) -> Result<Option<bliss_xray::Release>, String> {
+    let client = crate::updates::client(via)?;
+    match bliss_xray::select(&client, bliss_xray::Channel::Stable, None).await {
+        Err(bliss_xray::DownloadError::NoStable(_)) => {
+            bliss_xray::select(&client, bliss_xray::Channel::Newest, None).await
+        }
+        found => found,
+    }
+    .map(Some)
+    .map_err(|e| engine_problem(&e))
+}
+
+/// Into `files/xray-new`, checked by its sums and by asking it its version
+/// through the loader, then renamed to `files/xray`: what is in use is
+/// replaced only by an engine that runs here.
+async fn install_engine(
+    release: &bliss_xray::Release,
+    paths: &Paths,
+    via: Option<(SocketAddr, Option<bliss_core::Login>)>,
+    own: &mpsc::WeakUnboundedSender<Cmd>,
+) -> Result<bliss_xray::Version, String> {
+    let fresh = paths.files.join("xray-new");
+    let _ = std::fs::remove_dir_all(&fresh);
+    let client = crate::updates::client(via)?;
+    let mut shown = 0u8;
+    let fetched = bliss_xray::install(&client, release, &fresh, |done, total| {
+        if total == 0 {
+            return;
+        }
+        let percent = (done.saturating_mul(100) / total).min(100) as u8;
+        if percent != shown {
+            shown = percent;
+            if let Some(own) = own.upgrade() {
+                let _ = own.send(Cmd::EngineProgress(percent));
+            }
+        }
+    })
+    .await;
+    let exe = match fetched {
+        Ok(exe) => exe,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&fresh);
+            return Err(engine_problem(&e));
+        }
+    };
+    let version = match bliss_xray::check_version(&exe, None).await {
+        Ok(version) => version,
+        Err(e) => {
+            tracing::warn!("engine: the downloaded xray-core does not run: {e}");
+            let _ = std::fs::remove_dir_all(&fresh);
+            return Err(
+                "Android не дал запустить скачанный движок — остаётся встроенный".to_owned(),
+            );
+        }
+    };
+    // Read-only, as Android asks of code an app loads itself.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o500));
+    }
+    let place = paths.files.join("xray");
+    let _ = std::fs::remove_dir_all(&place);
+    if let Err(e) = std::fs::rename(&fresh, &place) {
+        let _ = std::fs::remove_dir_all(&fresh);
+        return Err(format!("не удалось положить движок на место: {e}"));
+    }
+    Ok(version)
+}
+
+/// Why xray-core could not be fetched, in words, by kind: the errors' own
+/// words are English and meant for the log (the desktop's `install_problem`).
+fn engine_problem(e: &bliss_xray::DownloadError) -> String {
+    use bliss_xray::DownloadError as E;
+    tracing::warn!("engine: {e}");
+    match e {
+        E::Http(e) if e.is_timeout() => "GitHub не отвечает — проверьте соединение".to_owned(),
+        E::Http(e) if e.status().is_some_and(|s| matches!(s.as_u16(), 403 | 429)) => {
+            "GitHub временно не даёт скачивать — попробуйте через час".to_owned()
+        }
+        E::Http(_) => "не удалось связаться с GitHub".to_owned(),
+        E::NoRelease | E::NoAsset { .. } | E::NoSuchVersion(..) | E::NoStable(_) => {
+            "на GitHub не нашлось сборки xray-core для Android".to_owned()
+        }
+        E::NoChecksum { .. } | E::Corrupt { .. } => {
+            "скачанный архив не сошёлся с контрольной суммой, и его не стали ставить".to_owned()
+        }
+        E::TooLarge { .. } => {
+            "архив оказался подозрительно большим, и его не стали качать".to_owned()
+        }
+        E::NoExecutable | E::Zip(_) => "в скачанном архиве нет движка".to_owned(),
+        E::Write { source, .. } => format!("не удалось записать движок: {source}"),
+    }
+}
+
 async fn spawn_engine(
     server: &ServerConfig,
     paths: &Paths,
@@ -3310,6 +3637,75 @@ async fn handshake(host: &str, port: u16) -> Option<u32> {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    /// A downloaded engine is kept only while it runs and is newer than the
+    /// APK's: an update of Bliss that brings a newer one lets it go, as does
+    /// a phone that will not run it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_downloaded_engine_is_kept_only_while_it_is_newer() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("bliss-android-settle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let paths = Paths {
+            files: dir.join("files"),
+            libs: dir.join("libs"),
+            socket: dir.join("engine.sock"),
+        };
+        let stand_in = |path: &Path, says: &str| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, format!("#!/bin/sh\necho '{says}'\n")).unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        stand_in(
+            &paths.bundled_engine(),
+            "Xray 26.3.27 (Xray, Penetrates Everything.)",
+        );
+
+        stand_in(
+            &paths.own_engine(),
+            "Xray 26.9.1 (Xray, Penetrates Everything.)",
+        );
+        assert_eq!(
+            settle_engine(&paths)
+                .await
+                .map(|v| v.to_string())
+                .as_deref(),
+            Some("26.9.1")
+        );
+        assert_eq!(paths.engine(), paths.own_engine(), "a newer one is used");
+
+        stand_in(
+            &paths.own_engine(),
+            "Xray 26.3.27 (Xray, Penetrates Everything.)",
+        );
+        assert_eq!(
+            settle_engine(&paths)
+                .await
+                .map(|v| v.to_string())
+                .as_deref(),
+            Some("26.3.27")
+        );
+        assert!(
+            !paths.own_engine().exists(),
+            "one no newer than the APK's goes"
+        );
+        assert_eq!(paths.engine(), paths.bundled_engine());
+
+        stand_in(&paths.own_engine(), "something else");
+        assert_eq!(
+            settle_engine(&paths)
+                .await
+                .map(|v| v.to_string())
+                .as_deref(),
+            Some("26.3.27")
+        );
+        assert!(
+            !paths.own_engine().exists(),
+            "one that does not answer goes"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A screen is sent the whole frame once, then only the parts that
     /// changed: a tick of the numbers does not carry the server list again.
