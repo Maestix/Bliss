@@ -1,91 +1,61 @@
-# bliss
+# Bliss
 
-Прокси-клиент для Windows, Linux и Android. Вставляете ссылку от своего сервера, нажимаете на сердечко, и трафик идёт через туннель, а правила решают, что пустить мимо.
+Прокси-клиент на Rust поверх [xray-core](https://github.com/XTLS/Xray-core) для Windows, Linux и Android.
+
+*English: a proxy client for Windows, Linux and Android, built on xray-core. The interface is Russian only.*
 
 <p align="center">
-  <img src="docs/screenshots/main.webp" width="49%" alt="Главный экран: подключено, график трафика">
-  <img src="docs/screenshots/servers.webp" width="49%" alt="Список серверов с откликом">
+  <img src="docs/screenshots/main.webp" width="49%" alt="Главный экран">
+  <img src="docs/screenshots/routing.webp" width="49%" alt="Правила">
 </p>
-
-*English: a proxy client for Windows, Linux and Android, written in Rust on top of xray-core. The interface is Russian only for now. Build steps and the license are below.*
-
-## Что внутри
-
-Под капотом работает [xray-core](https://github.com/XTLS/Xray-core). bliss занимается всем вокруг него: своими SOCKS5- и HTTP-портами, маршрутизацией, системным прокси, подсчётом трафика по соединениям и окном, в котором всё это видно.
-
-Понимает ссылки всех видов, до которых дотягивается xray: VLESS (в том числе REALITY), VMess, Trojan, Shadowsocks, SOCKS, Hysteria 2 и WireGuard. Ссылку можно вставить через Ctrl+V прямо в окне, прочитать с картинки с QR-кодом (подойдёт скриншот или фото) или ввести поля руками.
-
-## Что умеет
-
-**Серверы и подписки**
-- Список серверов с откликом: замеряется TCP-рукопожатие до сервера, мимо туннеля, так что видно, кто жив, ещё до переключения.
-- Подписки провайдеров обновляются сами раз в 12 часов.
-- Любым сервером можно поделиться ссылкой или QR-кодом.
-
-**Маршрутизация**
-- Правила сверху вниз, срабатывает первое подходящее: по доменам, `geosite`, `geoip`, адресам, портам и программам. Каждое правило можно выключить ползунком, не удаляя.
-- Пресеты: положения всех ползунков сохраняются под именем и переключаются одним кликом, хоть из меню в трее.
-- Перед сохранением можно проверить, куда пойдёт адрес, и подключаться для этого не нужно. Если в правиле есть категория, которой нет в гео-файлах, bliss об этом скажет.
-
-**Система**
-- Системный прокси Windows: bliss включает его, только когда туннель действительно поднялся, и возвращает прежние настройки на выходе. Даже если bliss убили, при следующем запуске он вернёт всё как было.
-- Режим TUN заворачивает в туннель всю машину, включая UDP, то есть звонки, игры и QUIC. Нужны права администратора.
-- Рабочий VPN рядом с туннелем: bliss берёт `.ovpn` из офиса и запускает официальный OpenVPN, но пускает через него только то, что вы отправили правилами. Остальной трафик и DNS остаются как были.
-- Гео-файлы можно взять из трёх источников (Loyalsoldier, runetfreedom, v2fly), они обновляются раз в неделю.
-- Запуск вместе с системой, по желанию сразу свёрнутым в трей.
-- Ачивки с зайчиками: за первый гигабайт, сутки без разрывов, ночное подключение и ещё два десятка мелочей. Считаются на самом устройстве, в интернет ради них Bliss не ходит.
-
 <p align="center">
-  <img src="docs/screenshots/routing.webp" width="49%" alt="Правила маршрутизации">
-  <img src="docs/screenshots/settings.webp" width="49%" alt="Настройки и «О программе»">
-</p>
-
-На Android то же самое: главный экран, серверы, правила, ачивки и настройки.
-
-<p align="center">
-  <img src="docs/screenshots/android-home.webp" width="19%" alt="Android: подключено, трафик и пресеты">
-  <img src="docs/screenshots/android-servers.webp" width="19%" alt="Android: список серверов с откликом">
-  <img src="docs/screenshots/android-rules.webp" width="19%" alt="Android: правила маршрутизации">
+  <img src="docs/screenshots/android-home.webp" width="19%" alt="Android: главный экран">
+  <img src="docs/screenshots/android-servers.webp" width="19%" alt="Android: серверы">
+  <img src="docs/screenshots/android-rules.webp" width="19%" alt="Android: правила">
   <img src="docs/screenshots/android-achievements.webp" width="19%" alt="Android: ачивки">
   <img src="docs/screenshots/android-settings.webp" width="19%" alt="Android: настройки">
 </p>
 
-*Серверы на скриншотах выдуманные: их адреса принадлежат публичным DNS, чтобы было что пинговать. Трафик на скриншотах Android тоже придуман.*
+## Возможности
+
+- **Протоколы:** VLESS (REALITY, XHTTP, Vision), VMess, Trojan, Shadowsocks, SOCKS, Hysteria 2, WireGuard. Ссылку можно вставить, считать с QR-кода или ввести вручную.
+- **Подписки** обновляются сами. Выбранный сервер не сбрасывается, даже если провайдер переписал ссылки.
+- **Правила:** по доменам, `geosite`, `geoip`, адресам, портам, программам, а на Android — по приложениям. Пресеты переключают наборы правил в один клик.
+- **Режимы:** системный прокси или TUN на всю машину, с UDP.
+- **Рабочий VPN:** через официальный OpenVPN идёт только тот трафик, что вы отправили туда правилами.
+- **Обновления:** Bliss и xray-core обновляются из самого приложения.
+- **Ачивки:** считаются на устройстве, в сеть ради них ничего не уходит.
 
 ## Установка
 
-Всё лежит в [Releases](../../releases):
+Файлы лежат в [Releases](../../releases).
 
 | Система | Файл |
 |---|---|
-| Windows 10/11, x64 | `bliss-…-windows-x86_64.exe`, один файл без установки |
-| Linux x64 (Ubuntu 22.04, Debian 12, Mint 21 и новее) | `bliss-…-linux-amd64.deb` или `…-linux-x86_64.tar.gz` |
-| Android 10+, arm64 | `bliss-…-android-arm64.apk` |
+| Windows 10/11 x64 | `…-windows-x86_64.exe`, установка не нужна |
+| Linux x64 (Ubuntu 22.04+, Debian 12+) | `…-linux-amd64.deb` или `…-linux-x86_64.tar.gz` |
+| Android 10+ arm64 | `…-android-arm64.apk` |
 
-На Windows и Linux при первом запуске bliss предложит скачать движок xray-core, это одна кнопка. В APK движок уже встроен.
-
-> **Android, версии после 0.5.16.** С ними APK подписан новым ключом, поэтому поверх 0.5.16 и более старых он не встанет: Android откажется. Удалите bliss и поставьте заново. Серверы перед этим можно сохранить: у каждого есть «Поделиться» со ссылкой.
+На ПК движок xray скачивается по кнопке при первом запуске, в APK он уже встроен. Версии до 0.5.16 подписаны другим ключом: перед установкой новой версии старую придётся удалить.
 
 ## Сборка
 
-Нужен Rust 1.88 или новее.
+Нужен Rust 1.88+.
 
 ```sh
-cargo build --release          # Windows: target/release/bliss.exe
-./build-linux.sh               # Linux: проверит зависимости, предложит доставить недостающие и соберёт
+cargo build --release     # Windows
+./build-linux.sh          # Linux: сам проверит и доставит зависимости
 ```
 
-Для Android нужны NDK r28+, таргет `aarch64-linux-android` и Go (из исходников собирается xray):
+Для Android нужны ещё NDK r28+ и Go:
 
 ```sh
-android/build-native.sh        # libbliss.so и libxray.so
+android/build-native.sh
 cd android && gradle assembleRelease
 ```
 
-Без файла `android/keystore.properties` APK подпишется отладочным ключом. Такой APK запустится, но поверх версии из Releases не встанет.
-
-Устройство проекта, решения и найденные по дороге грабли подробно описаны в [AGENTS.md](AGENTS.md). Это заметки для ИИ-агентов, но людям они тоже пригодятся.
+Как устроен проект и почему он устроен именно так, описано в [AGENTS.md](AGENTS.md).
 
 ## Лицензия
 
-[GPL-3.0-or-later](LICENSE) с одним дополнительным условием по пункту 7(b): в распространяемых версиях должна остаться строка об авторе в «О программе». Подробности и лицензии сторонних частей (xray-core под MPL-2.0, шрифты под OFL) в [NOTICE](NOTICE).
+[GPL-3.0-or-later](LICENSE) с условием по пункту 7(b): строка об авторе в «О программе» должна остаться. Сторонние лицензии перечислены в [NOTICE](NOTICE).
