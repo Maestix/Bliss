@@ -79,6 +79,10 @@ impl Paths {
 
 /// How the start's check waits for the server before calling it silent.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+
+// Single-server taps and full sweeps can overlap. Limit their combined load.
+const CHECK_CONCURRENCY: usize = 4;
+static CHECK_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(CHECK_CONCURRENCY);
 /// How long «Автовыбор» trusts a sweep of handshakes before a start takes
 /// it again.
 const AUTO_FRESH: Duration = Duration::from_secs(600);
@@ -1047,7 +1051,6 @@ impl Engine {
             UiCommand::Ping => self.ping_all(),
             UiCommand::Check { index: None, .. } => {
                 self.check_servers(None);
-                self.achieve(Event::CheckedAll);
             }
             UiCommand::Check {
                 index: Some(index),
@@ -1965,21 +1968,24 @@ impl Engine {
     /// Real checks: one server, or all of them. Four engines at most at once —
     /// each is a process of its own — and only on a tap, never on a timer.
     fn check_servers(&mut self, index: Option<usize>) {
-        let wanted: Vec<(usize, String, ServerConfig)> = self
+        let checking = &mut self.checking;
+        let wanted: Vec<(String, ServerConfig)> = self
             .profile
             .servers
             .iter()
             .zip(&self.servers)
             .enumerate()
             .filter(|(i, _)| index.is_none_or(|only| only == *i))
-            .filter_map(|(i, (entry, server))| Some((i, entry.link.clone(), server.clone()?)))
-            .filter(|(_, link, _)| !self.checking.contains(link))
+            .filter_map(|(_, (entry, server))| Some((entry.link.clone(), server.clone()?)))
+            .filter(|(link, _)| checking.insert(link.clone()))
             .collect();
         if wanted.is_empty() {
             return;
         }
-        for (_, link, _) in &wanted {
-            self.checking.insert(link.clone());
+        if index.is_none() {
+            self.achieve(Event::CheckedAll);
+        }
+        for (link, _) in &wanted {
             self.checks.remove(link);
         }
         let own = self.own.clone();
@@ -1997,7 +2003,7 @@ impl Engine {
                     }
                     Err(e) => {
                         tracing::warn!("check: the engine did not answer — {e}");
-                        for (_, link, _) in wanted {
+                        for (link, _) in wanted {
                             if let Some(own) = own.upgrade() {
                                 let _ = own.send(Cmd::Checked(link, None));
                             }
@@ -2007,17 +2013,22 @@ impl Engine {
                 },
             };
             futures_util::stream::iter(wanted)
-                .map(|(slot, link, server)| {
+                .map(|(link, server)| {
                     let paths = paths.clone();
                     let own = own.clone();
                     async move {
+                        let permit = CHECK_SLOTS.acquire().await.expect("check slots stay open");
+                        // A subscription refresh can reuse a row number while
+                        // its former server still owns the check directory.
+                        let slot = crate::protocol::server_key(&link);
                         let ms = real_check(server, paths, version, slot).await;
+                        drop(permit);
                         if let Some(own) = own.upgrade() {
                             let _ = own.send(Cmd::Checked(link, ms));
                         }
                     }
                 })
-                .buffer_unordered(4)
+                .buffer_unordered(CHECK_CONCURRENCY)
                 .collect::<Vec<()>>()
                 .await;
         });
@@ -3544,20 +3555,21 @@ async fn real_check(
     server: ServerConfig,
     paths: Paths,
     version: bliss_xray::Version,
-    slot: usize,
+    slot: String,
 ) -> Option<u32> {
     let port = std::net::TcpListener::bind(("127.0.0.1", 0))
         .ok()?
         .local_addr()
         .ok()?
         .port();
-    let work = paths.files.join("checks").join(slot.to_string());
+    let work = paths.files.join("checks").join(slot);
     let login = fresh_login();
     let mut config = bliss_xray::build(&server, port, bliss_xray::LogLevel::None, version);
     bliss_xray::require_login(&mut config, &login.user, &login.pass);
-    let xray = bliss_xray::Xray::spawn(&paths.engine(), &config, &work, port)
-        .await
-        .ok()?;
+    let Ok(xray) = bliss_xray::Xray::spawn(&paths.engine(), &config, &work, port).await else {
+        let _ = std::fs::remove_dir_all(&work);
+        return None;
+    };
     let outbound = bliss_core::SocksOutbound::new(
         xray.socks_addr(),
         bliss_core::EngineInfo {
@@ -3783,7 +3795,7 @@ mod tests {
             .parse()
             .unwrap();
         let started = Instant::now();
-        let result = real_check(server, paths.clone(), version, 0).await;
+        let result = real_check(server, paths.clone(), version, "0".to_owned()).await;
         assert_eq!(result, None);
         assert!(started.elapsed() < CHECK_TIMEOUT + Duration::from_secs(5));
         assert!(!paths.files.join("checks").join("0").exists());
