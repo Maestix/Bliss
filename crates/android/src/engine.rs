@@ -834,6 +834,7 @@ impl Engine {
                         self.tried.clear();
                         self.running = Some(running);
                         self.session = self.tracker.totals();
+                        self.counted_at = Instant::now();
                         self.state = State::On;
                         self.achieve(Event::Connected);
                         self.error = None;
@@ -857,6 +858,7 @@ impl Engine {
                         // been, whichever server carries it now.
                         self.checks.insert(link.clone(), Some(latency));
                         self.tried.clear();
+                        self.counted_at = Instant::now();
                         self.state = State::On;
                         self.error = None;
                         self.suggest = None;
@@ -1342,6 +1344,7 @@ impl Engine {
             return;
         };
         let serving = Arc::clone(&running.serving);
+        self.count();
         let link = self.current_link().unwrap_or_default();
         self.epoch += 1;
         self.state = State::Busy;
@@ -2909,14 +2912,10 @@ impl Engine {
                     .max(0)
                     .unsigned_abs()
             });
-        let seconds = if run.is_some() {
-            self.counted_at.elapsed().as_secs()
-        } else {
-            0
-        };
-        if seconds > 0 || run.is_none() {
-            self.counted_at = Instant::now();
-        }
+        let seconds = crate::achievements::elapsed_seconds(
+            &mut self.counted_at,
+            run.map(Duration::from_secs),
+        );
         if new_blocked > 0 {
             self.achieve(Event::Blocked(new_blocked));
         }

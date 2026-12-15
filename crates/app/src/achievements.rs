@@ -30,6 +30,16 @@ const MAX_GOT: usize = 64;
 /// disk is touched for as long as it runs; a crash loses this much at most.
 const SAVE_EVERY: Duration = Duration::from_secs(5 * 60);
 
+/// Count only time within this connection. Keep the fraction of a second
+/// for the next tick, even when the engine loop was delayed.
+pub fn elapsed_seconds(at: &mut Instant, run: Option<Duration>) -> u64 {
+    let now = Instant::now();
+    let elapsed = now.duration_since(*at).min(run.unwrap_or_default());
+    let whole = elapsed.as_secs();
+    *at = now - (elapsed - Duration::from_secs(whole));
+    whole
+}
+
 /// What happened, as an engine reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {

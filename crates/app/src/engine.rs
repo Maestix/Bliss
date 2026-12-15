@@ -3665,19 +3665,13 @@ impl Counting {
         let (up, down, _) = tracker.totals();
         let bytes = (up + down).saturating_sub(self.bytes);
         self.bytes = up + down;
-        let blocked = tracker.blocked().saturating_sub(self.blocked);
-        self.blocked = tracker.blocked();
+        let total_blocked = tracker.blocked();
+        let blocked = total_blocked.saturating_sub(self.blocked);
+        self.blocked = total_blocked;
         if blocked > 0 {
             self.note(Event::Blocked(blocked), frames, toaster);
         }
-        let seconds = if run.is_some() {
-            self.at.elapsed().as_secs()
-        } else {
-            0
-        };
-        if seconds > 0 || run.is_none() {
-            self.at = Instant::now();
-        }
+        let seconds = crate::achievements::elapsed_seconds(&mut self.at, run);
         let before = self.book.view();
         let opened = self.book.tick(bytes, seconds, run.map(|r| r.as_secs()));
         if !opened.is_empty() || before != self.book.view() {
