@@ -96,6 +96,8 @@ pub struct ServerRow {
     /// And in full, for the pointer: `VLESS · xhttp · reality · vision`.
     pub detail: String,
     pub ping: Ping,
+    /// The last requested measurement wins even if the other finishes later.
+    pub prefer_ping: bool,
     /// True for the one the engine is set to use.
     pub current: bool,
     /// The subscription it came from, by name; `None` for one added by hand.
@@ -179,6 +181,8 @@ pub struct Frame {
     pub fingerprint: String,
     /// Every server in the profile, in the order it is written there.
     pub servers: Vec<ServerRow>,
+    /// A probe's index is meaningful only in the list it started with.
+    server_revision: u64,
     /// What bliss is set to do with the machine's proxy settings.
     pub proxy_mode: ProxyMode,
     /// Whether those settings currently point at us. Distinct from the mode:
@@ -878,6 +882,7 @@ fn server_rows(profile: &Profile, servers: &[ServerConfig], selected: usize) -> 
                 kind: kind(server),
                 detail: how_it_hides(server),
                 ping: Ping::Unknown,
+                prefer_ping: false,
                 current: i == selected,
                 group_id: group.as_ref().map(|(id, _)| id.clone()),
                 group: group.map(|(_, name)| name),
@@ -1185,6 +1190,8 @@ async fn drive(
     // One sweep at the start, so the list arrives with numbers in it rather
     // than with a column of dashes waiting for someone to discover the button.
     sweep_servers(&setup, &frames, &probes, &checks);
+    let mut pinged = frames.borrow().server_revision;
+    let mut checked = pinged;
 
     if setup.autostart {
         running = start(
@@ -1198,6 +1205,17 @@ async fn drive(
 
     loop {
         system_proxy.follow_rules(&setup);
+        // Coalesce list changes while old probes drain. A request made
+        // straight from reload_servers could be lost to the running sweep.
+        let revision = frames.borrow().server_revision;
+        if revision != pinged && !probes.busy() {
+            ping_all(&setup.servers, &frames, &probes, false);
+            pinged = revision;
+        }
+        if revision != checked && !checks.busy() {
+            check_servers(&setup, true, &frames, &checks);
+            checked = revision;
+        }
         tokio::select! {
             command = commands.recv() => {
                 let Some(command) = command else { break };
@@ -1281,8 +1299,14 @@ async fn drive(
                     }
                     Command::PingAll => sweep_servers(&setup, &frames, &probes, &checks),
                     Command::CheckAll => {
-                        check_servers(&setup, false, &frames, &checks);
-                        counting.note(Event::CheckedAll, &frames, &mut toaster);
+                        if check_servers(&setup, false, &frames, &checks) {
+                            checked = revision;
+                            counting.note(Event::CheckedAll, &frames, &mut toaster);
+                        } else if checks.busy() {
+                            toaster.show(&frames, "Проверка серверов уже идёт", false);
+                        } else if !setup.servers.is_empty() {
+                            toaster.show(&frames, "Для проверки серверов нужен движок Xray", true);
+                        }
                     }
                     Command::Achieve(event) => counting.note(event, &frames, &mut toaster),
                     Command::Check(text) => {
@@ -1522,14 +1546,10 @@ async fn drive(
                             }
                         }
                         counting.settle(&frames, &mut toaster);
-                        if servers_came {
-                            sweep_servers(&setup, &frames, &probes, &checks);
-                            // The first server is what the window was waiting
-                            // for. Connect, as opening it with one already would.
-                            if first && setup.autostart && running.is_none() {
-                                running = start(&setup, selected, wiring(&tracker, &rules.router, &vpn.way, &frames, &own)).await;
-                                system_proxy.apply(proxy, &setup, running.is_some());
-                            }
+                        // Connect as opening the window with a server already would.
+                        if servers_came && first && setup.autostart && running.is_none() {
+                            running = start(&setup, selected, wiring(&tracker, &rules.router, &vpn.way, &frames, &own)).await;
+                            system_proxy.apply(proxy, &setup, running.is_some());
                         }
                     }
                     Command::Refresh(only) => {
@@ -1964,7 +1984,6 @@ async fn drive(
                                     counting.note(Event::ServerAdded, &frames, &mut toaster);
                                     counting.note(Event::ServerByHand, &frames, &mut toaster);
                                 }
-                                sweep_servers(&setup, &frames, &probes, &checks);
                                 if lost || edited_in_use {
                                     follow_selection(&mut running, &setup, selected, wiring(&tracker, &rules.router, &vpn.way, &frames, &own), proxy, &system_proxy)
                                         .await;
@@ -2042,8 +2061,6 @@ async fn drive(
                                     None => format!("Сервер «{tag}» удалён"),
                                 };
                                 toaster.show(&frames, text, false);
-                                // The rows came back without their numbers.
-                                sweep_servers(&setup, &frames, &probes, &checks);
                                 if lost {
                                     follow_selection(&mut running, &setup, selected, wiring(&tracker, &rules.router, &vpn.way, &frames, &own), proxy, &system_proxy)
                                         .await;
@@ -2102,8 +2119,6 @@ async fn drive(
                                     let opened = counting.book.has_servers();
                                     counting.publish(opened, &frames, &mut toaster);
                                 }
-                                // The rows came back without their numbers.
-                                sweep_servers(&setup, &frames, &probes, &checks);
                                 if lost {
                                     follow_selection(&mut running, &setup, selected, wiring(&tracker, &rules.router, &vpn.way, &frames, &own), proxy, &system_proxy)
                                         .await;
@@ -2426,13 +2441,15 @@ async fn drive(
                 }
             }
             _ = probe.tick() => {
-                if let Some(parts) = running.as_ref() {
+                if let Some(parts) = running.as_mut()
+                    && parts.latency.as_ref().is_none_or(JoinHandle::is_finished)
+                {
                     let outbound = Arc::clone(&parts.serving.outbound);
                     let frames = frames.clone();
-                    tokio::spawn(async move {
+                    parts.latency = Some(tokio::spawn(async move {
                         let measured = measure_latency(outbound.as_ref()).await;
                         frames.send_modify(|f| f.latency_ms = measured);
-                    });
+                    }));
                 }
             }
         }
@@ -2577,6 +2594,7 @@ impl SystemProxy {
 
 struct Running {
     xray: bliss_xray::Xray,
+    latency: Option<JoinHandle<()>>,
     inbounds: Vec<JoinHandle<()>>,
     /// The adapter, while there is one. Dropping it takes the routes away and
     /// removes the adapter, which is the whole of putting the machine back.
@@ -2596,8 +2614,11 @@ struct Running {
 
 impl Running {
     async fn stop(self) {
-        for task in self.inbounds {
+        // Wait for cancellation before another session can publish a
+        // latency or bind the same listeners.
+        for task in self.inbounds.into_iter().chain(self.latency) {
             task.abort();
+            let _ = task.await;
         }
         // Explicitly, and before the engine: while the adapter is up the
         // machine keeps handing it traffic, and the engine is what carries
@@ -3074,6 +3095,7 @@ fn reload_servers(
     let server = setup.server(*selected);
     frames.send_modify(|f| {
         f.servers = rows;
+        f.server_revision = f.server_revision.wrapping_add(1);
         match server {
             Some(server) => describe_selection(f, server),
             None => {
@@ -4021,6 +4043,7 @@ async fn start(setup: &Setup, selected: usize, wiring: Wiring<'_>) -> Option<Run
 
     Some(Running {
         xray,
+        latency: None,
         inbounds,
         tun: None,
         tun_rising,
@@ -4211,6 +4234,8 @@ fn fail(frames: &watch::Sender<Frame>, message: &str) -> Option<Running> {
     tracing::error!("engine did not start: {message}");
     frames.send_modify(|f| {
         f.state = State::Failed;
+        f.latency_ms = None;
+        f.uptime.clear();
         f.error = Some(message.to_owned());
     });
     None
@@ -4264,6 +4289,10 @@ impl Sweep {
         self.running
             .store(false, std::sync::atomic::Ordering::Release);
     }
+
+    fn busy(&self) -> bool {
+        self.running.load(std::sync::atomic::Ordering::Acquire)
+    }
 }
 
 /// Measure every server and write the results into the frame as they land.
@@ -4283,7 +4312,7 @@ fn sweep_servers(
     probes: &Arc<Sweep>,
     checks: &Arc<Sweep>,
 ) {
-    ping_all(&setup.servers, frames, probes);
+    ping_all(&setup.servers, frames, probes, true);
     check_servers(setup, true, frames, checks);
 }
 
@@ -4297,9 +4326,9 @@ fn check_servers(
     udp_only: bool,
     frames: &watch::Sender<Frame>,
     checks: &Arc<Sweep>,
-) {
+) -> bool {
     let Ok(exe) = engine_path(setup) else {
-        return;
+        return false;
     };
     let targets: Vec<(usize, ServerConfig)> = setup
         .servers
@@ -4309,12 +4338,14 @@ fn check_servers(
         .map(|(i, s)| (i, s.clone()))
         .collect();
     if targets.is_empty() || !checks.begin() {
-        return;
+        return false;
     }
+    let revision = frames.borrow().server_revision;
     frames.send_modify(|f| {
         for (index, server) in &targets {
             if let Some(row) = f.servers.get_mut(*index).filter(|r| r.tag == server.tag) {
                 row.check = Check::Probing;
+                row.prefer_ping = false;
             }
         }
     });
@@ -4331,12 +4362,17 @@ fn check_servers(
             let work = work.join(index.to_string());
             runs.push(tokio::spawn(async move {
                 let _permit = checks.permits.acquire().await;
+                if frames.borrow().server_revision != revision {
+                    return;
+                }
                 let measured = match version {
                     Some(version) => real_check(&server, &exe, &work, version).await,
                     None => None,
                 };
                 frames.send_modify(|f| {
-                    if let Some(row) = f.servers.get_mut(index).filter(|r| r.tag == server.tag) {
+                    if f.server_revision == revision
+                        && let Some(row) = f.servers.get_mut(index)
+                    {
                         row.check = measured.map_or(Check::Down, Check::Ok);
                     }
                 });
@@ -4348,6 +4384,7 @@ fn check_servers(
         let _ = std::fs::remove_dir_all(&work);
         checks.end();
     });
+    true
 }
 
 /// One server's real check: its own xray, for this check alone, and the
@@ -4382,21 +4419,35 @@ async fn real_check(
     measured.map(|ms| ms.min(u64::from(u32::MAX)) as u32)
 }
 
-fn ping_all(servers: &[ServerConfig], frames: &watch::Sender<Frame>, sweep: &Arc<Sweep>) {
+fn ping_all(
+    servers: &[ServerConfig],
+    frames: &watch::Sender<Frame>,
+    sweep: &Arc<Sweep>,
+    requested: bool,
+) {
     if !sweep.begin() {
         tracing::debug!("a server sweep is already running");
         return;
     }
 
+    let revision = frames.borrow().server_revision;
     let targets: Vec<(usize, String, u16)> = servers
         .iter()
         .enumerate()
         .filter(|(_, s)| !s.over_udp())
-        .map(|(i, s)| (i, s.address.to_string(), s.port))
+        .map(|(i, s)| {
+            (
+                i,
+                s.address.to_string().trim_matches(['[', ']']).to_owned(),
+                s.port,
+            )
+        })
         .collect();
 
     frames.send_modify(|f| {
         for (row, server) in f.servers.iter_mut().zip(servers) {
+            // A delayed automatic sweep must not override a manual page check.
+            row.prefer_ping = !server.over_udp() && (requested || row.check == Check::Unknown);
             row.ping = if server.over_udp() {
                 Ping::Udp
             } else {
@@ -4414,9 +4465,14 @@ fn ping_all(servers: &[ServerConfig], frames: &watch::Sender<Frame>, sweep: &Arc
             let frames = frames.clone();
             probes.push(tokio::spawn(async move {
                 let _permit = sweep.permits.acquire().await;
+                if frames.borrow().server_revision != revision {
+                    return;
+                }
                 let measured = tcp_ping(&host, port).await;
                 frames.send_modify(|f| {
-                    if let Some(row) = f.servers.get_mut(index) {
+                    if f.server_revision == revision
+                        && let Some(row) = f.servers.get_mut(index)
+                    {
                         row.ping = match measured {
                             Some(ms) => Ping::Ok(ms),
                             None => Ping::Down,

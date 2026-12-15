@@ -2181,8 +2181,8 @@ table.
   `checks\<n>` under the work dir and gone after, four at a time, and
   `measure_latency` through it — a page loaded, the second of two requests
   timed. Every sweep checks the UDP servers so; «Проверить доступ» (the
-  list's foot, the actions tab) checks every server. The row shows the
-  page's time where there is one, else the handshake, both in its tooltip
+  list's heading, the actions tab) checks every server. The row shows the
+  last measurement requested, with both results in its tooltip
   (`reach_text`, `reach_title`). The user found every non-VLESS row of
   theirs reading «UDP». Not run against a real server here: the container
   reaches the internet only through an HTTPS proxy.

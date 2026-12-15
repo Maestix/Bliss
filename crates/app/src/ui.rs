@@ -3419,10 +3419,12 @@ fn checking(frame: &Frame) -> bool {
     frame.servers.iter().any(|s| s.check == Check::Probing)
 }
 
-/// What a row says of a server: the real check when there is one — a page
-/// through it, which says more, and is the only thing a server over UDP has
-/// — else the handshake. The phone's list says the same two, in two lines.
+/// The list and tray have one column for two measurements. Show the one
+/// requested last and keep both in the tooltip.
 fn reach_text(server: &crate::engine::ServerRow) -> String {
+    if server.prefer_ping {
+        return ping_text(server.ping);
+    }
     match server.check {
         Check::Ok(ms) => format!("{ms} мс"),
         Check::Down => "нет".to_owned(),
@@ -3434,6 +3436,9 @@ fn reach_text(server: &crate::engine::ServerRow) -> String {
 }
 
 fn reach_tone(server: &crate::engine::ServerRow) -> &'static str {
+    if server.prefer_ping {
+        return ping_tone(server.ping);
+    }
     match server.check {
         // A page through it takes two round trips' worth more than a
         // handshake, so its bands sit higher.
@@ -3452,7 +3457,8 @@ fn reach_title(server: &crate::engine::ServerRow) -> String {
         Ping::Udp => {
             "сервер работает по UDP — рукопожатие TCP до него ничего не измерит".to_owned()
         }
-        Ping::Probing | Ping::Unknown => String::new(),
+        Ping::Probing => "проверяю отклик TCP…".to_owned(),
+        Ping::Unknown => String::new(),
     };
     let page = match server.check {
         Check::Ok(ms) => format!("страница через сервер — {ms} мс"),
@@ -3460,7 +3466,12 @@ fn reach_title(server: &crate::engine::ServerRow) -> String {
         Check::Probing => "проверяю, открывается ли страница через сервер…".to_owned(),
         Check::Unknown => String::new(),
     };
-    [page, handshake]
+    let lines = if server.prefer_ping {
+        [handshake, page]
+    } else {
+        [page, handshake]
+    };
+    lines
         .into_iter()
         .filter(|line| !line.is_empty())
         .collect::<Vec<_>>()
