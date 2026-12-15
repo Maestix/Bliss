@@ -155,6 +155,8 @@ pub struct CheckResult {
 pub struct Frame {
     pub state: State,
     pub engine: String,
+    /// The port Xray actually opened, valid while Running.
+    pub bridge_port: u16,
     pub error: Option<String>,
     pub server_tag: String,
     pub server_addr: String,
@@ -3934,11 +3936,9 @@ async fn start(setup: &Setup, selected: usize, wiring: Wiring<'_>) -> Option<Run
         );
     }
 
-    let port = setup.profile.engine.bridge_port;
-    let config = bliss_xray::build(server, port, setup.engine_log, version);
-    let xray = match bliss_xray::Xray::spawn(&exe, &config, &setup.work_dir, port).await {
+    let xray = match start_xray(setup, server, &exe, version).await {
         Ok(x) => x,
-        Err(e) => return fail(frames, &e.to_string()),
+        Err(e) => return fail(frames, &e),
     };
 
     let outbound = Arc::new(SocksOutbound::new(
@@ -4014,16 +4014,17 @@ async fn start(setup: &Setup, selected: usize, wiring: Wiring<'_>) -> Option<Run
     // ready.
     let tun_rising = begin_tun(setup, server, &serving, own, frames);
 
+    let bridge = xray.socks_addr();
     frames.send_modify(|f| {
         f.state = State::Running;
         f.engine = format!("xray-core {version}");
+        f.bridge_port = bridge.port();
         f.error = None;
         if setup.profile.engine.xray.is_none() {
             f.update.engine = Some(version.to_string());
         }
     });
 
-    let bridge = xray.socks_addr();
     Some(Running {
         xray,
         inbounds,
@@ -4033,6 +4034,48 @@ async fn start(setup: &Setup, selected: usize, wiring: Wiring<'_>) -> Option<Run
         serving,
         bridge,
     })
+}
+
+/// Only the internal bridge may move. The browser and the system proxy
+/// expect the two inbound ports, which are bound after Xray starts.
+async fn start_xray(
+    setup: &Setup,
+    server: &ServerConfig,
+    exe: &Path,
+    version: bliss_xray::Version,
+) -> Result<bliss_xray::Xray, String> {
+    let preferred = setup.profile.engine.bridge_port;
+    let inbound = &setup.profile.inbound;
+    for attempt in 0..=3 {
+        let port = if attempt == 0 {
+            preferred
+        } else {
+            free_port().map_err(|e| format!("не удалось выбрать внутренний порт для Xray: {e}"))?
+        };
+        if port == 0 || port == inbound.socks || port == inbound.http {
+            continue;
+        }
+        let config = bliss_xray::build(server, port, setup.engine_log, version);
+        match bliss_xray::Xray::spawn(exe, &config, &setup.work_dir, port).await {
+            Ok(xray) => {
+                if port != preferred {
+                    tracing::info!(
+                        "xray bridge: using 127.0.0.1:{port} instead of port {preferred}"
+                    );
+                }
+                return Ok(xray);
+            }
+            Err(e @ bliss_xray::XrayError::BridgePortTaken { .. }) => tracing::warn!("{e}"),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err("не удалось открыть внутренний порт для Xray на 127.0.0.1".to_owned())
+}
+
+fn free_port() -> std::io::Result<u16> {
+    Ok(std::net::TcpListener::bind(("127.0.0.1", 0))?
+        .local_addr()?
+        .port())
 }
 
 /// Bring the adapter up when the profile asks for one, and put what happened
@@ -4325,11 +4368,7 @@ async fn real_check(
     if bliss_xray::minimum_xray_version(server).is_some_and(|needs| version < needs) {
         return None;
     }
-    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
-        .ok()?
-        .local_addr()
-        .ok()?
-        .port();
+    let port = free_port().ok()?;
     std::fs::create_dir_all(work).ok()?;
     let config = bliss_xray::build(server, port, bliss_xray::LogLevel::None, version);
     let xray = bliss_xray::Xray::spawn(exe, &config, work, port)

@@ -41,14 +41,15 @@ pub enum XrayError {
     #[error("xray exited immediately ({status}) — see the log above for its reason")]
     ExitedEarly { status: std::process::ExitStatus },
 
-    /// Checked before spawning rather than discovered afterwards. If something
-    /// already holds the bridge port, xray cannot bind it and exits — and the
-    /// readiness probe would then connect to the squatter and call it success.
-    #[error(
-        "127.0.0.1:{port} is already taken — another client, or an engine left \
-         behind by a previous bliss. Close it, or set engine.bridge_port in the profile."
-    )]
+    #[error("127.0.0.1:{port} is in use or access to the port was denied")]
     BridgePortTaken { port: u16 },
+
+    #[error("could not check the bridge on 127.0.0.1:{port}: {source}")]
+    BridgeBind {
+        port: u16,
+        #[source]
+        source: std::io::Error,
+    },
 
     #[error("xray did not start listening on 127.0.0.1:{port} within {secs}s")]
     NotListening { port: u16, secs: u64 },
@@ -85,6 +86,10 @@ impl Xray {
         // free? If it is not, xray fails to bind and exits, and every later
         // check in this function would pass against whatever is squatting there.
         claim_bridge_port(port)?;
+        if config.pointer("/inbounds/0/settings/udp") == Some(&Value::Bool(true)) {
+            std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, port))
+                .map_err(|e| bridge_bind_error(port, e))?;
+        }
 
         let config_path = work_dir.join("xray.json");
         std::fs::create_dir_all(work_dir)
@@ -118,12 +123,8 @@ impl Xray {
 
         // xray writes everything to stdout; stderr is drained too so a full pipe
         // can never block the child.
-        if let Some(out) = child.stdout.take() {
-            forward(out, "xray");
-        }
-        if let Some(err) = child.stderr.take() {
-            forward(err, "xray!");
-        }
+        let out = forward(child.stdout.take().expect("piped stdout"), "xray", port);
+        let err = forward(child.stderr.take().expect("piped stderr"), "xray!", port);
 
         let mut xray = Self {
             child,
@@ -137,8 +138,23 @@ impl Xray {
             Some(Value::String(auth)) if auth == "password" => 2,
             _ => 0,
         };
-        xray.await_listening(Duration::from_secs(10), method)
-            .await?;
+        if let Err(error) = xray.await_listening(Duration::from_secs(10), method).await {
+            // The port can be taken between our check and the child's bind.
+            // Let the pipes drain on exit so the last line can tell us so.
+            if matches!(error, XrayError::ExitedEarly { .. }) {
+                let bind_failed = async {
+                    let (stdout, stderr) = tokio::join!(out, err);
+                    stdout.unwrap_or(false) || stderr.unwrap_or(false)
+                };
+                if tokio::time::timeout(Duration::from_millis(500), bind_failed)
+                    .await
+                    .unwrap_or(false)
+                {
+                    return Err(XrayError::BridgePortTaken { port });
+                }
+            }
+            return Err(error);
+        }
         Ok(xray)
     }
 
@@ -169,6 +185,10 @@ impl Xray {
                 return Err(XrayError::ExitedEarly { status });
             }
             if speaks_socks5(addr, method).await {
+                // A different listener could have answered while Xray exited.
+                if let Some(status) = self.exited() {
+                    return Err(XrayError::ExitedEarly { status });
+                }
                 return Ok(());
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -217,18 +237,18 @@ impl Xray {
 /// client on the same port, a second bliss) from "silently proxies through
 /// someone else" into a message naming the port.
 fn claim_bridge_port(port: u16) -> Result<(), XrayError> {
-    let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
-    match std::net::TcpListener::bind(addr) {
-        Ok(listener) => {
-            drop(listener);
-            Ok(())
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
-            Err(XrayError::BridgePortTaken { port })
-        }
-        // Anything else — a permission problem, an exhausted stack — is not
-        // ours to interpret, and xray will report it better than a guess would.
-        Err(_) => Ok(()),
+    std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+        .map(drop)
+        .map_err(|e| bridge_bind_error(port, e))
+}
+
+fn bridge_bind_error(port: u16, source: std::io::Error) -> XrayError {
+    use std::io::ErrorKind;
+
+    // Windows can deny a bind even when no listener owns the port.
+    match source.kind() {
+        ErrorKind::AddrInUse | ErrorKind::PermissionDenied => XrayError::BridgePortTaken { port },
+        _ => XrayError::BridgeBind { port, source },
     }
 }
 
@@ -259,16 +279,22 @@ async fn speaks_socks5(addr: SocketAddr, method: u8) -> bool {
         .unwrap_or(false)
 }
 
-fn forward<R>(reader: R, target: &'static str)
+fn forward<R>(reader: R, target: &'static str, port: u16) -> tokio::task::JoinHandle<bool>
 where
     R: tokio::io::AsyncRead + Unpin + Send + 'static,
 {
     tokio::spawn(async move {
         let mut lines = BufReader::new(reader).lines();
+        let bridge_bind = format!("127.0.0.1:{port}: bind:");
+        let mut bind_failed = false;
         while let Ok(Some(line)) = lines.next_line().await {
             let line = line.trim_end();
             if line.is_empty() {
                 continue;
+            }
+            // Go's address and operation stay the same across OS languages.
+            if line.contains("Failed to start:") && line.contains(&bridge_bind) {
+                bind_failed = true;
             }
             // Prefixed, not merged: in the log pane it must be obvious which
             // lines are ours and which came from the engine. The engine's own
@@ -283,7 +309,8 @@ where
                 _ => tracing::info!("{target}: {text}"),
             }
         }
-    });
+        bind_failed
+    })
 }
 
 /// The command that runs the engine at `exe`.

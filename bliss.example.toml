@@ -177,6 +177,8 @@ auto = true
 # Left unset, bliss uses the engine it downloads itself (`bliss engine install`).
 # Point it at an xray.exe you already have if you would rather:
 # xray = "C:/path/to/xray.exe"
+# Preferred internal port. If unavailable, bliss picks a free one for this session.
+# bridge_port = 11080
 
 # One block per server, its share link as the provider gave it: vless://,
 # vmess://, trojan://, ss://, socks://, hysteria2:// (or hy2://) and

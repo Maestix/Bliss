@@ -124,7 +124,8 @@ Runtime paths on Windows:
   counters), and
   `openvpn\`: `profile.ovpn` while OpenVPN starts, and OpenVPN's own
   `openvpn.log`, written over at every start
-- default ports: inbound SOCKS 10808, HTTP 10809; xray bridge 11080
+- default ports: inbound SOCKS 10808, HTTP 10809; xray bridge prefers 11080
+  and can use a free loopback port for the session
   (`crates/proto/src/profile.rs`)
 
 Runtime paths on Linux, the same calls (`directories`) giving XDG's folders:
@@ -699,7 +700,7 @@ These cost the most time on this project. None of them announce themselves.
     `crates/xray/tests/datagrams.rs`, ignored, needs `BLISS_XRAY`, seen
     failing with the UDP left on). The two ports are chosen together
     (`Engine::door`) and stay for the run, since a switch restarts xray
-    under the same outbound. Not done: the desktop's bridge (11080, open)
+    under the same outbound. Not done: the desktop's bridge (normally 11080, open)
     and its two inbound ports, which give the exit's address to any program
     of the user's by design.
   - **The tunnel carries for this user's routed apps alone** (`ShutOut`,

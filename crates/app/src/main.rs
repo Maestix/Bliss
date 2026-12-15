@@ -725,29 +725,24 @@ async fn run(
         setup.profile.inbound.listen, setup.profile.inbound.socks
     );
     let described = describe(&setup.servers[setup.selected]);
-    let bridge = setup.profile.engine.bridge_port;
     let work_dir = setup.work_dir.clone();
 
     let mut controller = engine::spawn(setup).wrap_err("could not start the engine thread")?;
 
     // Wait for it to settle, so a failure is reported here rather than left in
     // a log line while the terminal claims to be ready.
-    loop {
+    let (engine, bridge) = loop {
         let frame = controller.frame();
         match frame.state {
-            engine::State::Running => break,
+            engine::State::Running => break (frame.engine, frame.bridge_port),
             engine::State::Failed => {
                 bail!("{}", frame.error.unwrap_or_else(|| "engine failed".into()))
             }
             _ => controller.changed().await,
         }
-    }
+    };
 
-    println!(
-        "
-Bliss - {}",
-        controller.frame().engine
-    );
+    println!("\nBliss - {engine}");
     println!("  server   {described}");
     println!("  listen   {listen}  (socks5 + http on either)");
     println!("  bridge   127.0.0.1:{bridge} -> engine");

@@ -289,11 +289,8 @@ pub struct Engine {
     /// Path to `xray.exe`. Unset means the copy bliss manages itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xray: Option<PathBuf>,
-    /// The loopback port bliss dials the engine through.
-    ///
-    /// An internal detail between the two processes, not the port a browser is
-    /// pointed at — that one is served by our own inbound. It is configurable
-    /// only so a clash with something else on the machine can be worked around.
+    /// Preferred loopback port for the desktop engine. If unavailable, bliss
+    /// picks another for this session. Browsers use the inbound ports.
     #[serde(default = "Engine::default_bridge_port")]
     pub bridge_port: u16,
 }
