@@ -47,6 +47,8 @@ tracing-subscriber.workspace = true
 [target."cfg(windows)".dependencies]
 windows = { workspace = true, features = [
     "Win32_System_Console",
+    "Win32_NetworkManagement_WindowsFilteringPlatform",
+    "Win32_System_Rpc",
     # CONOUT$ and CONIN$, for a command run from cmd or PowerShell: see
     # attach_console in main.rs.
     "Win32_Storage_FileSystem",

@@ -1,6 +1,6 @@
 //! The calls the Kotlin side makes into the engine (`app.bliss.Native`).
 //!
-//! Three, and one call back: everything the screens need goes over the
+//! Four, and one call back: everything the screens need goes over the
 //! engine's socket instead (engine.rs), so the screens' process never loads
 //! this library at all. The call back is `Native.ownerOf`, which asks Android
 //! whose a connection is (`owner_of`).
@@ -86,6 +86,14 @@ pub extern "system" fn Java_app_bliss_Native_connect(
     match engine::handle() {
         Some(handle) if handle.commands.send(Cmd::Connect(fd, ticket)).is_ok() => ticket as jlong,
         _ => 0,
+    }
+}
+
+/// The VPN service observed Android lockdown on an active tunnel.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_bliss_Native_checkTunnel(_env: JNIEnv, _this: JObject) {
+    if let Some(handle) = engine::handle() {
+        let _ = handle.commands.send(Cmd::CheckTunnel);
     }
 }
 

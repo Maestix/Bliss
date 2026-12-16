@@ -129,9 +129,10 @@ pub enum Cmd {
         url: String,
         result: Result<subscription::Fetched, String>,
     },
-    /// A check through the running tunnel, asked when a screen came on: whether
-    /// the server still answers (`health`).
-    Health(u64, bool),
+    #[cfg(target_os = "android")]
+    CheckTunnel,
+    /// Session, success and whether the system is blocking non-VPN traffic.
+    Health(u64, bool, bool),
     /// The stack ended by itself: the system took the TUN away.
     StackEnded(u64, String),
     /// The rule sets' fetch: bytes so far, then how it ended.
@@ -786,7 +787,7 @@ impl Engine {
                         // none were taken yet.
                         self.last = self.measure_now();
                         if self.pings.is_empty() { self.ping_all(); }
-                        self.health();
+                        self.health(false);
                     }
                     drawn = now;
                     if drawn == 0 { self.history.clear(); self.table_open = false; self.log_open = false; }
@@ -873,18 +874,21 @@ impl Engine {
                     (Err(why), _) => self.fail(why),
                 }
             }
-            Cmd::Health(epoch, fine) => {
-                if epoch == self.epoch
-                    && !fine
-                    && self.state == State::On
-                    && self.settings.auto_server
-                {
+            #[cfg(target_os = "android")]
+            Cmd::CheckTunnel => self.health(true),
+            Cmd::Health(epoch, fine, lockdown) => {
+                if epoch != self.epoch || fine || self.state != State::On {
+                    return;
+                }
+                if self.settings.auto_server {
                     let link = self
                         .running
                         .as_ref()
                         .map(|r| r.link.clone())
                         .unwrap_or_default();
                     self.fail_over(&link, "сервер перестал отвечать".to_owned());
+                } else if lockdown {
+                    self.fail("Сервер перестал отвечать. Kill Switch включён.".to_owned());
                 }
             }
             Cmd::StackEnded(epoch, why) => {
@@ -1552,10 +1556,10 @@ impl Engine {
         }
     }
 
-    /// When a screen comes on with the tunnel up under «Автовыбор»: one small
-    /// request through the server, and the next server if it does not answer.
-    fn health(&mut self) {
-        if !self.settings.auto_server || self.state != State::On {
+    /// Check through the server on screen open with automatic selection,
+    /// and periodically under lockdown even with a manually chosen server.
+    fn health(&mut self, lockdown: bool) {
+        if !(lockdown || self.settings.auto_server) || self.state != State::On {
             return;
         }
         let Some(running) = self.running.as_ref() else {
@@ -1565,9 +1569,13 @@ impl Engine {
         let epoch = self.epoch;
         let own = self.own.clone();
         tokio::spawn(async move {
-            let fine = check(&serving).await.is_ok();
+            let mut fine = check(&serving).await.is_ok();
+            if lockdown && !fine {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                fine = check(&serving).await.is_ok();
+            }
             if let Some(own) = own.upgrade() {
-                let _ = own.send(Cmd::Health(epoch, fine));
+                let _ = own.send(Cmd::Health(epoch, fine, lockdown));
             }
         });
     }

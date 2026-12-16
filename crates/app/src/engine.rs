@@ -156,6 +156,10 @@ pub struct CheckResult {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Frame {
     pub state: State,
+    pub kill_switch: bool,
+    pub blocked: bool,
+    pub protection_error: Option<String>,
+    missed_probes: u8,
     pub engine: String,
     /// The port Xray actually opened, valid while Running.
     pub bridge_port: u16,
@@ -638,6 +642,7 @@ pub enum Command {
     /// connections going through the two ports have no reason to be dropped
     /// for it.
     Tun(bool),
+    KillSwitch(bool),
     /// An adapter finished coming up. Only the engine sends this, to itself.
     TunUp(Box<TunRaised>),
     /// Keep the VPN beside the tunnel connected, or not: its switch.
@@ -831,6 +836,7 @@ fn initial_frame(setup: &Setup) -> Frame {
         ),
         history: vec![0; CHART_SAMPLES],
         proxy_mode: setup.profile.inbound.system_proxy,
+        kill_switch: cfg!(windows) && setup.profile.inbound.kill_switch,
         servers: server_rows(&setup.profile, &setup.servers, setup.selected),
         subscriptions: subscription_rows(&setup.profile, &HashSet::new(), &HashMap::new()),
         tun: TunView {
@@ -1204,6 +1210,8 @@ async fn drive(
     system_proxy.apply(proxy, &setup, running.is_some());
 
     loop {
+        #[cfg(windows)]
+        system_proxy.protect(&setup, running.as_ref(), false);
         system_proxy.follow_rules(&setup);
         // Coalesce list changes while old probes drain. A request made
         // straight from reload_servers could be lost to the running sweep.
@@ -1245,6 +1253,8 @@ async fn drive(
                     }
                     Command::Restart => {
                         if let Some(parts) = running.take() {
+                            #[cfg(windows)]
+                            system_proxy.protect(&setup, Some(&parts), true);
                             parts.stop().await;
                         }
                         running = start(&setup, selected, wiring(&tracker, &rules.router, &vpn.way, &frames, &own)).await;
@@ -1268,6 +1278,8 @@ async fn drive(
                             // a switch keeps it, as on the phone.
                             let up_since = running.as_ref().map(|parts| parts.since);
                             if let Some(parts) = running.take() {
+                                #[cfg(windows)]
+                                system_proxy.protect(&setup, Some(&parts), true);
                                 parts.stop().await;
                             }
                             selected = index;
@@ -2236,6 +2248,17 @@ async fn drive(
                         let state = frames.borrow().vpn.state.clone();
                         publish_vpn(&frames, &setup.profile, state);
                     }
+                    Command::KillSwitch(on) => {
+                        let mut next = setup.profile.clone();
+                        next.inbound.kill_switch = on;
+                        match save_profile(&mut store, &next) {
+                            Ok(()) => {
+                                setup.profile = next;
+                                forget_problem(&mut setup, &frames);
+                            }
+                            Err(e) => toaster.show(&frames, format!("выбор не сохранился: {e}"), true),
+                        }
+                    }
                     Command::Tun(on) => {
                         if setup.profile.tun.enabled != on {
                             let mut next = setup.profile.clone();
@@ -2388,6 +2411,8 @@ async fn drive(
                 // the only clue was that the internet had stopped working.
                 if let Some(status) = running.as_mut().and_then(|r| r.xray.exited()) {
                     if let Some(parts) = running.take() {
+                        #[cfg(windows)]
+                        system_proxy.protect(&setup, Some(&parts), true);
                         // Takes the inbounds down with it. A listener still
                         // accepting over a dead engine turns every request into
                         // a hang instead of a refusal.
@@ -2448,7 +2473,10 @@ async fn drive(
                     let frames = frames.clone();
                     parts.latency = Some(tokio::spawn(async move {
                         let measured = measure_latency(outbound.as_ref()).await;
-                        frames.send_modify(|f| f.latency_ms = measured);
+                        frames.send_modify(|f| {
+                            f.latency_ms = measured;
+                            f.missed_probes = if measured.is_some() { 0 } else { f.missed_probes.saturating_add(1) };
+                        });
                     }));
                 }
             }
@@ -2478,6 +2506,8 @@ async fn drive(
 /// through a watch: one made while another is being applied replaces any
 /// still waiting, and none is applied out of turn.
 struct SystemProxy {
+    #[cfg(windows)]
+    block: std::cell::RefCell<Option<crate::kill_switch::Block>>,
     wish: watch::Sender<Option<Wish>>,
     frames: watch::Sender<Frame>,
     applying: JoinHandle<()>,
@@ -2535,10 +2565,69 @@ impl SystemProxy {
             }
         });
         Self {
+            #[cfg(windows)]
+            block: Default::default(),
             wish,
             frames,
             applying,
         }
+    }
+
+    /// Cover the gap before routes or the system proxy are restored. A
+    /// listening local bridge alone cannot prove a new tunnel works.
+    #[cfg(windows)]
+    fn protect(&self, setup: &Setup, running: Option<&Running>, leaving: bool) {
+        let enabled = setup.profile.inbound.kill_switch;
+        let mut block = self.block.borrow_mut();
+        let wanted = {
+            let f = self.frames.borrow();
+            enabled
+                && (leaving
+                    || match running {
+                        Some(r) => {
+                            // Initial setup may still need DNS for the bypass route.
+                            // An existing block must survive the entire restart.
+                            let tun_down = setup.tun
+                                && (!r.tun_rising || block.is_some())
+                                && r.tun.as_ref().is_none_or(bliss_tun::Tun::stopped);
+                            tun_down
+                                || f.missed_probes >= 2
+                                || (block.is_some() && f.latency_ms.is_none())
+                        }
+                        None => {
+                            f.state == State::Failed
+                                && (block.is_some() || engine_path(setup).is_ok())
+                        }
+                    })
+        };
+        let error = if enabled && !bliss_tun::elevated() {
+            Some("Запустите Bliss от имени администратора".to_owned())
+        } else if !wanted {
+            *block = None;
+            None
+        } else if block.is_none() {
+            match engine_path(setup).and_then(|path| crate::kill_switch::Block::install(&path)) {
+                Ok(active) => {
+                    *block = Some(active);
+                    None
+                }
+                Err(e) => Some(e),
+            }
+        } else {
+            None
+        };
+        self.frames.send_if_modified(|f| {
+            if f.kill_switch == enabled
+                && f.blocked == block.is_some()
+                && f.protection_error == error
+            {
+                return false;
+            }
+            f.kill_switch = enabled;
+            f.blocked = block.is_some();
+            f.protection_error = error;
+            true
+        });
     }
 
     /// Point the machine's proxy settings at us, or put them back.
@@ -3124,6 +3213,8 @@ async fn follow_selection(
     let Some(parts) = running.take() else {
         return;
     };
+    #[cfg(windows)]
+    system_proxy.protect(setup, Some(&parts), true);
     parts.stop().await;
     if setup.servers.is_empty() {
         stop_now(running, frames).await;
@@ -3912,6 +4003,7 @@ async fn start(setup: &Setup, selected: usize, wiring: Wiring<'_>) -> Option<Run
     let server = setup.server(selected)?;
     frames.send_modify(|f| {
         f.state = State::Starting;
+        f.missed_probes = 0;
         f.error = None;
         // Both belong to the session that just ended. The uptime in particular
         // is published from here through the whole start — the loop is blocked,

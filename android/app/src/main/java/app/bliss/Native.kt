@@ -10,7 +10,7 @@ import java.net.InetSocketAddress
 import java.io.File
 
 /**
- * The engine's three entry points (crates/android/src/android.rs). Loaded only
+ * The engine's entry points (crates/android/src/android.rs). Loaded only
  * in the `:tunnel` process: the screens talk to the engine over its socket.
  */
 object Native {
@@ -21,6 +21,7 @@ object Native {
     external fun start(files: String, libs: String, socket: String): Boolean
     /** Answers the ticket the engine's frames name this TUN by, or 0. */
     external fun connect(fd: Int): Long
+    external fun checkTunnel()
     /** `byHand`: the person switched it off (the tile, the notification's
      *  «Выкл.»), and no network's rule switches it back on until they do. */
     external fun disconnect(byHand: Boolean)

@@ -2039,6 +2039,15 @@ fn Connection(frame: Frame, tab: Signal<Tab>) -> Element {
             // saying "Ошибка" and nothing else — the explanation existed only in
             // the log, which is one screen away and not where anyone looks first.
             // Under the cards, which then stay where they always are.
+            if frame.blocked {
+                div { style: "padding:12px;color:#f2a7ad;font-size:14px",
+                    "Kill Switch заблокировал интернет. Дождитесь восстановления туннеля или выключите защиту в настройках."
+                }
+            } else if let Some(problem) = frame.protection_error.clone() {
+                div { style: "padding:12px;color:#f2a7ad;font-size:14px",
+                    "Kill Switch не работает. {problem}"
+                }
+            }
             if !reason.is_empty() {
                 div {
                     style: "flex:none;display:flex;flex-direction:column;gap:9px;\
@@ -8253,6 +8262,29 @@ fn Settings(frame: Frame) -> Element {
                         span {
                             style: "padding:2px 0 4px 29px;font-size:12.5px;line-height:1.45;color:#f2a7ad",
                             "{problem}"
+                        }
+                    }
+                }
+                if cfg!(windows) {
+                    div {
+                        style: "flex:none;display:flex;flex-direction:column;gap:4px;padding:16px;background-color:var(--color-surface);border-radius:8px;box-shadow:var(--shadow-sm)",
+                        CheckRow {
+                            checked: frame.kill_switch,
+                            enabled: true,
+                            title: "Kill Switch",
+                            onclick: {
+                                let controller = controller.clone();
+                                let on = frame.kill_switch;
+                                move |_| controller.send(Command::KillSwitch(!on))
+                            },
+                        }
+                        span { style: "{NOTE}",
+                            "Блокировать интернет на всём ПК при обрыве туннеля и смене сервера. Нужны права администратора. При ручном отключении или выходе из Bliss блокировка снимается."
+                        }
+                        if let Some(problem) = frame.protection_error.clone() {
+                            span { style: "{NOTE};color:#f2a7ad", "Защита не работает. {problem}" }
+                        } else if frame.blocked {
+                            span { style: "{NOTE};color:#f2a7ad", "Интернет заблокирован" }
                         }
                     }
                 }

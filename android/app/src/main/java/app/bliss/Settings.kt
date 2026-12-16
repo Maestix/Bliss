@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -50,17 +51,33 @@ fun Settings(frame: Frame, c: Commands, openTraffic: () -> Unit, openNetwork: (S
         UpdateCard(frame.update, c)
         EngineCard(frame.engine, frame.engineUpdate, c)
         GeoCard(frame.geo, c)
-        Section("Запуск и защита") {
+        Section("Kill Switch") {
+            var protection by remember { mutableStateOf<TunnelService.Protection?>(null) }
+            val binder by TunnelService.binding.collectAsState()
+            androidx.lifecycle.compose.LifecycleResumeEffect(binder, frame.state) {
+                protection = TunnelService.protection()
+                onPauseOrDispose { protection = null }
+            }
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable {
-                    context.startActivity(Intent(AndroidSettings.ACTION_VPN_SETTINGS))
+                    try {
+                        context.startActivity(Intent(AndroidSettings.ACTION_VPN_SETTINGS))
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        context.startActivity(Intent(AndroidSettings.ACTION_SETTINGS))
+                    }
                 },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Постоянный VPN", style = T.body)
-                    Text("Android сам держит Bliss включённым и может не пускать трафик мимо него. " +
-                        "Приложения «мимо VPN» тогда тоже без сети.", style = T.tiny.copy(fontSize = 12.5.sp))
+                    Text(when (protection) {
+                        TunnelService.Protection.Lockdown -> "Блокировка включена"
+                        TunnelService.Protection.AlwaysOn -> "Постоянный VPN без блокировки"
+                        TunnelService.Protection.Off -> "Блокировка выключена"
+                        null -> "Проверить блокировку в Android"
+                    }, style = T.body)
+                    Text("При обрыве и ручном отключении Android блокирует интернет, в том числе для приложений «мимо VPN». " +
+                        "Нажмите здесь, откройте настройки Bliss в списке VPN и включите «Постоянный VPN» и «Блокировать подключения без VPN».",
+                        style = T.tiny.copy(fontSize = 12.5.sp))
                 }
                 Ico(Icons.Right, C.N600)
             }

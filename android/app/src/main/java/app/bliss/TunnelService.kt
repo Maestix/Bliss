@@ -42,6 +42,8 @@ import kotlinx.coroutines.launch
  * that leads nowhere.
  */
 class TunnelService : VpnService() {
+    enum class Protection { Off, AlwaysOn, Lockdown }
+
     companion object {
         const val CONNECT = "app.bliss.CONNECT"
         const val DISCONNECT = "app.bliss.DISCONNECT"
@@ -51,8 +53,29 @@ class TunnelService : VpnService() {
         const val REBUILD = "app.bliss.REBUILD"
         /** Over the screens' binding: watch the networks afresh (`rewatch`). */
         private const val REWATCH = IBinder.FIRST_CALL_TRANSACTION
+        private const val PROTECTION = IBinder.FIRST_CALL_TRANSACTION + 1
+
+        /** Ask the VPN process, including when the engine has stopped. */
+        fun protection(): Protection? {
+            val binder = link ?: return null
+            val data = android.os.Parcel.obtain()
+            val reply = android.os.Parcel.obtain()
+            return try {
+                if (!binder.transact(PROTECTION, data, reply, 0)) return null
+                reply.readException()
+                Protection.values().getOrNull(reply.readInt())
+            } catch (_: Exception) {
+                null
+            } finally {
+                reply.recycle()
+                data.recycle()
+            }
+        }
         /** The screens' binding to this service, while they are up. */
-        @Volatile var link: IBinder? = null
+        val binding = kotlinx.coroutines.flow.MutableStateFlow<IBinder?>(null)
+        var link: IBinder?
+            get() = binding.value
+            set(value) { binding.value = value }
         /** The phone's DNS server: inside the TUN's /30, answered by the
          *  engine itself, which is what lets rules see sites by name
          *  (`DNS_ADDRESS` in crates/android/src/engine.rs). */
@@ -95,6 +118,7 @@ class TunnelService : VpnService() {
     private var watching: Job? = null
     private var foreground = false
     private var lastState = "off"
+    private var monitor: Job? = null
     /** The ticket of the TUN this service handed over; see `Frame.ticket`. */
     private var ticket = 0L
     /** While paused: when the tunnel comes back, on SystemClock.elapsedRealtime. */
@@ -255,6 +279,16 @@ class TunnelService : VpnService() {
     override fun onBind(intent: Intent?): IBinder? =
         if (intent?.action == SERVICE_INTERFACE) super.onBind(intent) else object : Binder() {
             override fun onTransact(code: Int, data: android.os.Parcel, reply: android.os.Parcel?, flags: Int): Boolean {
+                if (code == PROTECTION && reply != null) {
+                    val mode = when {
+                        isLockdownEnabled -> Protection.Lockdown
+                        isAlwaysOn -> Protection.AlwaysOn
+                        else -> Protection.Off
+                    }
+                    reply.writeNoException()
+                    reply.writeInt(mode.ordinal)
+                    return true
+                }
                 if (code != REWATCH) return super.onTransact(code, data, reply, flags)
                 handler.post { rewatch() }
                 return true
@@ -351,6 +385,16 @@ class TunnelService : VpnService() {
         if (!frame.connected) return
         if (frame.state != lastState) {
             lastState = frame.state
+            monitor?.cancel()
+            // Lockdown sees an established TUN even if the remote server
+            // is gone. Check that path even with the screens closed.
+            if (lastState == "on") monitor = scope.launch {
+                while (true) {
+                    // Longer than two 10 s probes plus the retry delay.
+                    kotlinx.coroutines.delay(22_000)
+                    if (isLockdownEnabled) Native.checkTunnel()
+                }
+            }
             TileService.requestListeningState(this, ComponentName(this, Tile::class.java))
         }
         // What the network asks — connect, or stay off — once per network.

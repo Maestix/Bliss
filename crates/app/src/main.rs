@@ -21,6 +21,8 @@ mod engine;
 mod icons;
 #[cfg(target_os = "linux")]
 mod instance;
+#[cfg(windows)]
+mod kill_switch;
 mod logs;
 #[cfg(target_os = "linux")]
 mod no_xdo;

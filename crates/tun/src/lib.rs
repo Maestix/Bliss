@@ -169,6 +169,11 @@ pub struct Tun {
 
 #[cfg(any(windows, target_os = "linux"))]
 impl Tun {
+    #[cfg(windows)]
+    pub fn stopped(&self) -> bool {
+        self.carrying.is_finished()
+    }
+
     /// Bring the adapter up and start carrying traffic through `serving`.
     ///
     /// `around` is every address the engine itself talks to — the server, and

@@ -165,6 +165,9 @@ pub struct Inbound {
     /// What bliss does with the machine's own proxy settings.
     #[serde(default)]
     pub system_proxy: ProxyMode,
+    /// Windows desktop only. Block external connections on tunnel loss.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kill_switch: bool,
 }
 
 /// Whether bliss carries the machine's traffic through a TUN adapter.
@@ -278,6 +281,7 @@ impl Default for Inbound {
             socks: Self::default_socks(),
             http: Self::default_http(),
             system_proxy: ProxyMode::default(),
+            kill_switch: false,
         }
     }
 }
