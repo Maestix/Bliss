@@ -1854,10 +1854,10 @@ More probes that worked:
 
 **Kill Switch**. The Windows window reads `[inbound] kill_switch` (off
 by default). With administrator rights it uses a dynamic WFP session
-(`kill_switch.rs`) during server changes, on engine or TUN failure and
+(`kill_switch.rs`) on manual disconnect, during server changes, on engine or TUN failure and
 after two missed tunnel probes. The filters cover IPv4 and IPv6, except
 loopback and the Xray executable. A successful tunnel probe with any
-requested adapter up, a manual stop, disabling protection or process exit
+requested adapter up, disabling protection or process exit
 releases them. An uncached server name may need DNS that the block denies.
 Never exercise these filters on a working machine. Use an isolated VM.
 

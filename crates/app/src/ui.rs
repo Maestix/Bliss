@@ -2041,7 +2041,7 @@ fn Connection(frame: Frame, tab: Signal<Tab>) -> Element {
             // Under the cards, which then stay where they always are.
             if frame.blocked {
                 div { style: "padding:12px;color:#f2a7ad;font-size:14px",
-                    "Kill Switch заблокировал интернет. Дождитесь восстановления туннеля или выключите защиту в настройках."
+                    "Kill Switch заблокировал интернет. Подключитесь к серверу или выключите защиту в настройках."
                 }
             } else if let Some(problem) = frame.protection_error.clone() {
                 div { style: "padding:12px;color:#f2a7ad;font-size:14px",
@@ -8279,7 +8279,7 @@ fn Settings(frame: Frame) -> Element {
                             },
                         }
                         span { style: "{NOTE}",
-                            "Блокировать интернет на всём ПК при обрыве туннеля и смене сервера. Нужны права администратора. При ручном отключении или выходе из Bliss блокировка снимается."
+                            "Блокировать интернет на всём ПК при обрыве, смене сервера и ручном отключении. Блокировка снимается после проверки соединения, при выключении защиты или выходе из Bliss. Нужны права администратора."
                         }
                         if let Some(problem) = frame.protection_error.clone() {
                             span { style: "{NOTE};color:#f2a7ad", "Защита не работает. {problem}" }

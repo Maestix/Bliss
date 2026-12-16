@@ -1228,28 +1228,19 @@ async fn drive(
             command = commands.recv() => {
                 let Some(command) = command else { break };
                 match command {
-                    Command::Start => {
+                    Command::Start | Command::Toggle { was_on: false } => {
                         if running.is_none() {
                             running = start(&setup, selected, wiring(&tracker, &rules.router, &vpn.way, &frames, &own)).await;
                             system_proxy.apply(proxy, &setup, running.is_some());
                         }
                     }
-                    Command::Stop => {
+                    // Decide from the switch the user saw. A stop queued
+                    // during startup still means stop after it completes.
+                    Command::Stop | Command::Toggle { was_on: true } => {
+                        #[cfg(windows)]
+                        system_proxy.protect(&setup, running.as_ref(), true);
                         stop_now(&mut running, &frames).await;
                         system_proxy.apply(proxy, &setup, false);
-                    }
-                    Command::Toggle { was_on } => {
-                        // Read against what the user saw, not against what has
-                        // become true since. A click on a switch that showed
-                        // "on" means off even if the start it was interrupting
-                        // has finished — or failed — while it queued.
-                        if was_on {
-                            stop_now(&mut running, &frames).await;
-                            system_proxy.apply(proxy, &setup, false);
-                        } else if running.is_none() {
-                            running = start(&setup, selected, wiring(&tracker, &rules.router, &vpn.way, &frames, &own)).await;
-                            system_proxy.apply(proxy, &setup, running.is_some());
-                        }
                     }
                     Command::Restart => {
                         if let Some(parts) = running.take() {
@@ -2506,6 +2497,9 @@ async fn drive(
 /// through a watch: one made while another is being applied replaces any
 /// still waiting, and none is applied out of turn.
 struct SystemProxy {
+    // Keep the request even if WFP temporarily refuses to install the filters.
+    #[cfg(windows)]
+    block_requested: std::cell::Cell<bool>,
     #[cfg(windows)]
     block: std::cell::RefCell<Option<crate::kill_switch::Block>>,
     wish: watch::Sender<Option<Wish>>,
@@ -2532,6 +2526,29 @@ fn vpn_ranges(routing: &bliss_proto::Routing) -> Vec<(std::net::Ipv4Addr, u8)> {
         .flat_map(|rule| rule.ip.iter())
         .filter_map(|ip| bliss_core::sysproxy::ipv4_range(ip))
         .collect()
+}
+
+#[cfg(windows)]
+enum TunnelStatus {
+    Leaving,
+    Serving { tun_down: bool },
+    Failed,
+    Idle,
+}
+
+#[cfg(windows)]
+impl Frame {
+    fn needs_block(&self, enabled: bool, status: TunnelStatus, requested: bool) -> bool {
+        enabled
+            && match status {
+                TunnelStatus::Leaving | TunnelStatus::Failed => true,
+                TunnelStatus::Serving { tun_down } => {
+                    tun_down || self.missed_probes >= 2 || (requested && self.latency_ms.is_none())
+                }
+                // Distinguish a disconnected session from a cold start.
+                TunnelStatus::Idle => requested,
+            }
+    }
 }
 
 impl SystemProxy {
@@ -2567,6 +2584,8 @@ impl SystemProxy {
         Self {
             #[cfg(windows)]
             block: Default::default(),
+            #[cfg(windows)]
+            block_requested: Default::default(),
             wish,
             frames,
             applying,
@@ -2579,27 +2598,25 @@ impl SystemProxy {
     fn protect(&self, setup: &Setup, running: Option<&Running>, leaving: bool) {
         let enabled = setup.profile.inbound.kill_switch;
         let mut block = self.block.borrow_mut();
-        let wanted = {
-            let f = self.frames.borrow();
-            enabled
-                && (leaving
-                    || match running {
-                        Some(r) => {
-                            // Initial setup may still need DNS for the bypass route.
-                            // An existing block must survive the entire restart.
-                            let tun_down = setup.tun
-                                && (!r.tun_rising || block.is_some())
-                                && r.tun.as_ref().is_none_or(bliss_tun::Tun::stopped);
-                            tun_down
-                                || f.missed_probes >= 2
-                                || (block.is_some() && f.latency_ms.is_none())
-                        }
-                        None => {
-                            f.state == State::Failed
-                                && (block.is_some() || engine_path(setup).is_ok())
-                        }
-                    })
+        let requested = self.block_requested.get();
+        let status = if leaving {
+            TunnelStatus::Leaving
+        } else if let Some(r) = running {
+            // Initial setup may still need DNS for the bypass route.
+            let tun_down = setup.tun
+                && (!r.tun_rising || requested)
+                && r.tun.as_ref().is_none_or(bliss_tun::Tun::stopped);
+            TunnelStatus::Serving { tun_down }
+        } else if enabled
+            && self.frames.borrow().state == State::Failed
+            && (requested || engine_path(setup).is_ok())
+        {
+            TunnelStatus::Failed
+        } else {
+            TunnelStatus::Idle
         };
+        let wanted = self.frames.borrow().needs_block(enabled, status, requested);
+        self.block_requested.set(wanted);
         let error = if enabled && !bliss_tun::elevated() {
             Some("Запустите Bliss от имени администратора".to_owned())
         } else if !wanted {
@@ -4871,6 +4888,39 @@ async fn measure_latency(outbound: &dyn bliss_core::Outbound) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn kill_switch_manual_stop_keeps_block_until_verified_reconnect() {
+        use TunnelStatus::*;
+        let mut f = Frame::default();
+        assert!(!f.needs_block(true, Idle, false));
+        let closing = f.needs_block(true, Leaving, false);
+        assert!(closing);
+        let stopped = f.needs_block(true, Idle, closing);
+        assert!(stopped, "manual stop released the block");
+        assert!(!f.needs_block(false, Idle, stopped));
+        assert!(f.needs_block(true, Serving { tun_down: false }, stopped));
+        f.latency_ms = Some(23);
+        assert!(f.needs_block(true, Serving { tun_down: true }, stopped));
+        assert!(!f.needs_block(true, Serving { tun_down: false }, stopped));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn kill_switch_handles_engine_tun_and_probe_failures() {
+        use TunnelStatus::*;
+        let mut f = Frame::default();
+        assert!(f.needs_block(true, Failed, false));
+        assert!(f.needs_block(true, Serving { tun_down: true }, false));
+        f.missed_probes = 1;
+        assert!(!f.needs_block(true, Serving { tun_down: false }, false));
+        f.missed_probes = 2;
+        assert!(f.needs_block(true, Serving { tun_down: false }, false));
+        for status in [Leaving, Failed, Idle, Serving { tun_down: true }] {
+            assert!(!f.needs_block(false, status, true));
+        }
+    }
 
     /// A list is due by the wall clock, and a fetch that never came back
     /// does not keep its subscription «on its way» for ever: past
