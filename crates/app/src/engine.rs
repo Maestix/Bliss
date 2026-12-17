@@ -110,6 +110,17 @@ pub struct ServerRow {
     pub check: Check,
 }
 
+fn best_server(rows: &[ServerRow]) -> Option<usize> {
+    rows.iter()
+        .enumerate()
+        .filter_map(|(i, row)| match row.check {
+            Check::Ok(ms) => Some((ms, !row.current, i)),
+            _ => None,
+        })
+        .min()
+        .map(|(_, _, i)| i)
+}
+
 /// One rule, as the routing screen shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RuleView {
@@ -133,6 +144,7 @@ pub struct RoutingView {
     pub source: Vec<Rule>,
     /// Rules that cannot work, said out loud. See `Router::warnings`.
     pub warnings: Vec<String>,
+    pub limited: usize,
     /// The presets, by name, in the order they were made.
     pub presets: Vec<String>,
     /// The one applied or saved last.
@@ -144,6 +156,8 @@ pub struct RoutingView {
 /// The answer to "what happens to this destination?"
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckResult {
+    pub input: String,
+    pub index: Option<usize>,
     pub target: String,
     pub action: Action,
     pub rule: String,
@@ -187,6 +201,7 @@ pub struct Frame {
     pub servers: Vec<ServerRow>,
     /// A probe's index is meaningful only in the list it started with.
     server_revision: u64,
+    pub picking: bool,
     /// What bliss is set to do with the machine's proxy settings.
     pub proxy_mode: ProxyMode,
     /// Whether those settings currently point at us. Distinct from the mode:
@@ -490,6 +505,8 @@ pub enum Command {
     PingAll,
     /// A page through every server, each by an xray of its own (`Check`).
     CheckAll,
+    PickBest,
+    BestReady,
     /// Change what bliss does with the machine's proxy settings.
     Proxy(ProxyMode),
     /// Ask the rules about one destination. The answer lands in the frame.
@@ -1198,6 +1215,7 @@ async fn drive(
     sweep_servers(&setup, &frames, &probes, &checks);
     let mut pinged = frames.borrow().server_revision;
     let mut checked = pinged;
+    let mut picking = None;
 
     if setup.autostart {
         running = start(
@@ -1225,8 +1243,31 @@ async fn drive(
             checked = revision;
         }
         tokio::select! {
-            command = commands.recv() => {
+            command = async {
+                if picking.is_some() && !checks.busy() && commands.is_empty() {
+                    Some(Command::BestReady)
+                } else {
+                    commands.recv().await
+                }
+            } => {
                 let Some(command) = command else { break };
+                if picking.is_some() && matches!(command, Command::Select(_) | Command::Stop | Command::Toggle { .. } | Command::Restart | Command::EngineUpdate | Command::BestReady) {
+                    let current = picking.take() == Some(revision);
+                    frames.send_modify(|f| f.picking = false);
+                    if matches!(command, Command::BestReady) && !current {
+                        toaster.show(&frames, "Список изменился. Повторите автовыбор", true);
+                        continue;
+                    }
+                }
+                let command = if matches!(command, Command::BestReady) {
+                    let best = best_server(&frames.borrow().servers);
+                    let Some(index) = best else {
+                        toaster.show(&frames, "Ни один сервер не прошёл проверку доступа", true);
+                        continue;
+                    };
+                    toaster.show(&frames, format!("Лучший сервер — {}", setup.servers[index].tag), false);
+                    Command::Select(index)
+                } else { command };
                 match command {
                     Command::Start | Command::Toggle { was_on: false } => {
                         if running.is_none() {
@@ -1301,8 +1342,13 @@ async fn drive(
                         }
                     }
                     Command::PingAll => sweep_servers(&setup, &frames, &probes, &checks),
-                    Command::CheckAll => {
+                    Command::BestReady => unreachable!(),
+                    Command::CheckAll | Command::PickBest => {
                         if check_servers(&setup, false, &frames, &checks) {
+                            if matches!(command, Command::PickBest) {
+                                picking = Some(revision);
+                                frames.send_modify(|f| f.picking = true);
+                            }
                             checked = revision;
                             counting.note(Event::CheckedAll, &frames, &mut toaster);
                         } else if checks.busy() {
@@ -3051,12 +3097,31 @@ impl Rules {
                 })
                 .collect(),
             source: self.config.rules.clone(),
+            limited: if tun {
+                self.config
+                    .rules
+                    .iter()
+                    .filter(|r| limited_under_tun(r))
+                    .count()
+            } else {
+                0
+            },
             warnings,
             presets: self.config.presets.iter().map(|p| p.name.clone()).collect(),
             current_preset: self.config.current_preset.clone(),
             drifted: self.config.drifted(),
         }
     }
+}
+
+fn limited_under_tun(rule: &Rule) -> bool {
+    rule.enabled
+        && !(rule.domain.is_empty() && rule.geosite.is_empty())
+        && rule.ip.is_empty()
+        && rule.geoip.is_empty()
+        && rule.port.is_empty()
+        && rule.process.is_empty()
+        && rule.network.is_empty()
 }
 
 /// Which rules a TUN adapter cannot decide, said the way the other warnings
@@ -3072,15 +3137,7 @@ fn blind_under_tun(rules: &[Rule]) -> Option<String> {
     let blind: Vec<String> = rules
         .iter()
         .enumerate()
-        .filter(|(_, rule)| {
-            rule.enabled
-                && !(rule.domain.is_empty() && rule.geosite.is_empty())
-                && rule.ip.is_empty()
-                && rule.geoip.is_empty()
-                && rule.port.is_empty()
-                && rule.process.is_empty()
-                && rule.network.is_empty()
-        })
+        .filter(|(_, rule)| limited_under_tun(rule))
         .map(|(i, _)| format!("#{}", i + 1))
         .collect();
     if blind.is_empty() {
@@ -3883,7 +3940,13 @@ fn describe_conditions(rule: &bliss_proto::Rule) -> Vec<String> {
 
 fn publish_routing(frames: &watch::Sender<Frame>, rules: &Rules, tun: bool) {
     let view = rules.view(tun);
-    frames.send_modify(|f| f.routing = view);
+    frames.send_modify(|f| {
+        f.routing = view;
+        f.check = f
+            .check
+            .as_ref()
+            .and_then(|r| check_target(&rules.router, &r.input));
+    });
 }
 
 /// Answer the screen's "what happens to this?" box.
@@ -3896,6 +3959,7 @@ fn check_target(router: &Router, text: &str) -> Option<CheckResult> {
         return None;
     }
     // The address of a page, pasted whole: the site in it is the question.
+    let input = text.to_owned();
     let from_url = reqwest::Url::parse(text)
         .ok()
         .filter(|_| text.contains("://"))
@@ -3919,6 +3983,8 @@ fn check_target(router: &Router, text: &str) -> Option<CheckResult> {
     let decision = router.decide(&target, None);
     let note = router.geoip_note(&target, None);
     Some(CheckResult {
+        input,
+        index: decision.index,
         // The port only when it was typed. Assumed, it read as part of the
         // answer: `geoip:ru` came back as `geoip:ru:443`.
         target: if typed_port {
@@ -4977,6 +5043,24 @@ mod tests {
     /// The server in use is kept by key in the work dir and found again by
     /// it: after a restart, after the list moved under it, and the first
     /// when it is gone or nothing was kept.
+    #[test]
+    fn auto_selection_ignores_port_only_and_keeps_current_on_tie() {
+        let mut rows = vec![
+            ServerRow {
+                ping: Ping::Ok(1),
+                ..Default::default()
+            };
+            3
+        ];
+        assert_eq!(best_server(&rows), None);
+        rows[1].check = Check::Ok(16);
+        rows[2].check = Check::Ok(16);
+        rows[2].current = true;
+        assert_eq!(best_server(&rows), Some(2));
+        rows[1].check = Check::Ok(8);
+        assert_eq!(best_server(&rows), Some(1));
+    }
+
     #[test]
     fn the_server_in_use_outlives_a_restart() {
         let dir = std::env::temp_dir().join(format!("bliss-selected-{}", std::process::id()));

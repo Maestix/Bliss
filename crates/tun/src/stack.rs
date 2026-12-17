@@ -991,6 +991,7 @@ fn is_vpn_program(process: Option<&str>) -> bool {
 fn decide(serving: &Serving, target: &Target, process: Option<&str>) -> Decision {
     if is_vpn_program(process) {
         return Decision {
+            index: None,
             route: Route::Direct,
             rule: "OpenVPN, мимо туннеля".to_owned(),
         };

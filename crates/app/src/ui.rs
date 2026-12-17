@@ -232,7 +232,8 @@ const SCREEN: &str = "flex:1;min-height:0;min-width:0;display:flex;flex-directio
 #[cfg(test)]
 const FIGURE_EM: &str = "0.65";
 /// Soft pink, `--color-accent` in theme.css: what is on, chosen or clickable.
-const ACCENT: &str = "#ee82c4";
+const ACCENT: &str = "var(--color-accent)";
+const PROXY_TONE: &str = "#ee82c4";
 /// Neutral-400: window controls and anything else that should recede.
 const MUTED: &str = "#b5a9c4";
 /// `--color-good`: a quick server, a rule that sends traffic direct.
@@ -246,7 +247,7 @@ const VPN_TONE: &str = "#7eb3ee";
 // place the state is spelled out: border, outer glow, inner bloom. Connected is
 // the accent with a soft glow, as in the mockup the theme came from; the glow
 // is the whole "calm neon", and it stays faint on purpose.
-const ON: (&str, &str, &str) = (ACCENT, "rgba(238,130,196,.34)", "rgba(238,130,196,.14)");
+const ON: (&str, &str, &str) = (ACCENT, "var(--ring-glow)", "var(--glow)");
 // Starting gets violet rather than a premature pink: it is not connected yet.
 const BUSY: (&str, &str, &str) = ("#a98ce8", "rgba(169,140,232,.26)", "rgba(169,140,232,.12)");
 // Off is quiet rather than alarming: a tunnel someone turned off is not a problem.
@@ -278,12 +279,15 @@ const SCROLL_COLUMN: &str =
 /// the screen is built afresh on every visit and the height should outlive it.
 static LOG_HEIGHT: GlobalSignal<f64> = Signal::global(|| DEFAULT_LOG_HEIGHT);
 const DEFAULT_LOG_HEIGHT: f64 = 230.0;
-const MIN_LOG_HEIGHT: f64 = 110.0;
+const MIN_LOG_HEIGHT: f64 = 150.0;
 /// The server list's own width, as its header measures it, and the two
 /// columns someone dragged to a width of their own (`None`: the default
 /// share). Global for the reason `LOG_HEIGHT` is.
 static SERVER_LIST_WIDTH: GlobalSignal<f64> = Signal::global(|| 0.0);
-static SERVER_NAME_WIDTH: GlobalSignal<Option<f64>> = Signal::global(|| None);
+
+static SERVER_FILTER: GlobalSignal<usize> = Signal::global(|| 0);
+static SERVER_ORDER: GlobalSignal<usize> = Signal::global(|| 0);
+static TABLE_GROUPED: GlobalSignal<bool> = Signal::global(|| false);
 static SERVER_KIND_WIDTH: GlobalSignal<Option<f64>> = Signal::global(|| None);
 /// What the connections table is narrowed to, and in which order.
 static TABLE_QUERY: GlobalSignal<String> = Signal::global(String::new);
@@ -342,6 +346,8 @@ enum Sort {
     DownLeast,
     UpMost,
     UpLeast,
+    TotalMost,
+    TotalLeast,
 }
 
 /// A connection someone right-clicked, and where.
@@ -1236,7 +1242,7 @@ fn TrayMenu(frame: Frame) -> Element {
                 div {
                     class: "ring",
                     style: "width:38px;height:38px;flex:none;border-radius:50%;display:grid;\
-                            place-items:center;border:1px solid {tone};\
+                            place-items:center;border-width:1px;border-style:solid;border-color:{tone};\
                             box-shadow:0 0 18px {outer}, inset 0 0 10px {inner}",
                     title: if on { "Отключить" } else { "Подключить" },
                     onclick: {
@@ -1602,6 +1608,9 @@ fn App() -> Element {
         use_hook(move || leave_on_signals(&leaving));
     }
 
+    let prefs = LOOK();
+    let palette = ["rose", "lilac", "mint"][prefs.palette];
+    let density = if prefs.compact { "compact" } else { "regular" };
     let live = frame;
     let frame = frame();
 
@@ -1627,7 +1636,7 @@ fn App() -> Element {
         // them. Folded away by class while the tray has the window: an
         // inline `display` would be restored and stick.
         div {
-            class: if TRAY_MENU() { "shell folded" } else { "shell" },
+            class: if TRAY_MENU() { "shell folded".to_string() } else { format!("shell {palette} {density}") },
             // `display` is in `.shell`, not here: an inline property outranks
             // every class rule, and the tray's menu folds this away by class.
             style: "position:relative;width:100vw;height:100vh;flex-direction:column;\
@@ -1818,6 +1827,14 @@ fn Sidebar(screen: Signal<Screen>, frame: Frame) -> Element {
     let here = screen();
     let on_connection = here == Screen::Connection;
     let at_servers = here == Screen::Servers;
+    let mut pets = use_signal(|| 0u32);
+    let cat = frame.achievements.iter().find(|a| a.id == "cat");
+    let start = use_hook(|| {
+        cat.filter(|a| a.got.is_none())
+            .map_or(0, |a| a.permille / 100)
+    });
+    let count = pets();
+    let tenth = count > 0 && (start + count).is_multiple_of(10);
 
     rsx! {
         div {
@@ -1826,7 +1843,7 @@ fn Sidebar(screen: Signal<Screen>, frame: Frame) -> Element {
             // so its edges line up with theirs. 216px is what «Маршрутизация»
             // and a two-digit count need in Comfortaa at 14px.
             style: "width:216px;flex:none;display:flex;flex-direction:column;gap:2px;\
-                    margin:18px 0 18px 20px;padding:10px;border-radius:8px;\
+                    margin:18px 0 18px 20px;padding:10px;border-radius:12px;\
                     background-color:var(--color-surface);box-shadow:var(--shadow-sm)",
 
             // With the strip along the top edge, what the window is dragged
@@ -1921,15 +1938,28 @@ fn Sidebar(screen: Signal<Screen>, frame: Frame) -> Element {
                 // Petted, it counts: «Кис-кис» in the achievements.
                 onclick: {
                     let controller = controller.clone();
-                    move |_| controller.send(Command::Achieve(crate::achievements::Event::Pet))
+                    move |_| {
+                        pets.with_mut(|n| *n+=1);
+                        controller.send(Command::Achieve(crate::achievements::Event::Pet))
+                    }
                 },
+                title:"Погладить котика",
+                if count>0 {
+                    div { key:"pet-{count}",class:if tenth {"pet jackpot"}else{"pet"},
+                        span { "♥" }
+                        if tenth {
+                            b {"Кис-кис!"}
+                            Sparkles {}
+                        }
+                    }
+                }
             }
 
             div {
                 // A faint tint rather than the surface colour: the rail is that
                 // colour now, and the box would vanish into it.
                 style: "padding:12px;display:flex;flex-direction:column;gap:5px;\
-                        border-radius:8px;background-color:rgba(239,232,245,.03)",
+                        border-radius:12px;background-color:rgba(239,232,245,.03)",
                 span {
                     style: "font-size:12px;letter-spacing:.1em;text-transform:uppercase;\
                             color:var(--color-neutral-500)",
@@ -1986,7 +2016,7 @@ fn NavItem(
         div {
             class: "{class}",
             style: "display:flex;align-items:center;gap:9px;padding:9px 10px;\
-                    border-radius:8px;font-size:14px",
+                    border-radius:12px;font-size:14px",
             onclick: move |e| if enabled { onclick.call(e) },
             {icon}
             "{label}"
@@ -2051,7 +2081,7 @@ fn Connection(frame: Frame, tab: Signal<Tab>) -> Element {
             if !reason.is_empty() {
                 div {
                     style: "flex:none;display:flex;flex-direction:column;gap:9px;\
-                            padding:12px;border-radius:8px;\
+                            padding:12px;border-radius:12px;\
                             background-color:rgba(229,107,111,.10);\
                             box-shadow:inset 0 0 0 1px rgba(229,107,111,.26)",
                     span {
@@ -2066,7 +2096,7 @@ fn Connection(frame: Frame, tab: Signal<Tab>) -> Element {
             div {
                 style: "flex:1;min-height:0;display:flex;flex-direction:column;gap:11px;\
                         padding:16px;background-color:var(--color-surface);\
-                        border-radius:8px;box-shadow:var(--shadow-sm)",
+                        border-radius:12px;box-shadow:var(--shadow-sm)",
 
                 TabBar {
                     tab,
@@ -2193,7 +2223,7 @@ fn StatusCards(frame: Frame) -> Element {
                 class: "status-card",
                 style: "position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:18px;\
                         padding:16px;background-color:var(--color-surface);\
-                        border-radius:8px;box-shadow:var(--shadow-sm)",
+                        border-radius:12px;box-shadow:var(--shadow-sm)",
                 div {
                     style: "flex:none;display:flex;flex-direction:column;align-items:center;gap:11px",
                     div {
@@ -2285,7 +2315,7 @@ fn StatusCards(frame: Frame) -> Element {
                 // the rows start 8px under them.
                 style: "flex:none;display:flex;flex-direction:column;justify-content:center;gap:8px;\
                         padding:38px 16px 16px;background-color:var(--color-surface);\
-                        border-radius:8px;box-shadow:var(--shadow-sm)",
+                        border-radius:12px;box-shadow:var(--shadow-sm)",
                 StatRow {
                     label: "Задержка",
                     value: match frame.latency_ms {
@@ -2492,7 +2522,7 @@ fn VpnCard(vpn: crate::engine::VpnView) -> Element {
     rsx! {
         div {
             style: "flex:none;display:flex;flex-direction:column;gap:4px;padding:16px;\
-                    background-color:var(--color-surface);border-radius:8px;\
+                    background-color:var(--color-surface);border-radius:12px;\
                     box-shadow:var(--shadow-sm)",
             span { style: "font:700 16px/1 var(--font-heading);padding:0 0 8px", "Рабочий VPN" }
             if let Some(note) = service {
@@ -2617,7 +2647,7 @@ fn AddServerCard(frame: Frame) -> Element {
             // The same night scene as the status card it stands in for.
             class: "status-card",
             style: "flex:none;display:flex;flex-direction:column;gap:14px;padding:16px;\
-                    background-color:var(--color-surface);border-radius:8px;\
+                    background-color:var(--color-surface);border-radius:12px;\
                     box-shadow:var(--shadow-sm)",
             div { style: "display:flex;flex-direction:column;gap:6px;max-width:540px",
                 span {
@@ -2987,11 +3017,69 @@ fn Servers(frame: Frame) -> Element {
             div {
                 style: "flex:1;min-height:0;display:flex;flex-direction:column;\
                         padding:16px;background-color:var(--color-surface);\
-                        border-radius:8px;box-shadow:var(--shadow-sm)",
+                        border-radius:12px;box-shadow:var(--shadow-sm)",
                 ServerList { frame: frame.clone() }
             }
         }
     }
+}
+
+#[component]
+fn Options(labels: Vec<&'static str>, selected: usize, choose: EventHandler<usize>) -> Element {
+    rsx! {
+        div { class: "options",
+            for (i, label) in labels.into_iter().enumerate() {
+                button { key: "{label}", class: if selected == i { "pick chosen" } else { "pick" },
+                    onclick: move |_| choose.call(i), "{label}"
+                }
+            }
+        }
+    }
+}
+
+fn server_name_key(tag: &str) -> String {
+    tag.trim_start_matches(|c: char| c.is_whitespace() || ('🇦'..='🇿').contains(&c))
+        .to_lowercase()
+}
+
+fn country_key(tag: &str) -> (bool, String) {
+    let code: String = tag
+        .chars()
+        .filter(|c| ('🇦'..='🇿').contains(c))
+        .take(2)
+        .map(|c| (b'a' + (c as u32 - '🇦' as u32) as u8) as char)
+        .collect();
+    if let Some(country) = crate::countries::name(&code) {
+        return (false, country.to_lowercase());
+    }
+    let country = tag.split(',').nth(1).unwrap_or("").trim();
+    (country.is_empty(), country.to_lowercase())
+}
+
+fn visible_servers(rows: &[crate::engine::ServerRow], filter: usize, order: usize) -> Vec<usize> {
+    let mut indices: Vec<_> = (0..rows.len())
+        .filter(|&i| match filter {
+            1 => rows[i].favorite,
+            2 => matches!(rows[i].check, Check::Ok(_)),
+            _ => true,
+        })
+        .collect();
+    match order {
+        1 => indices.sort_by_key(|&i| {
+            let r = &rows[i];
+            match (r.prefer_ping, r.check, r.ping) {
+                (false, Check::Ok(ms), _) => ms,
+                (false, Check::Down, _) => u32::MAX,
+                (_, _, Ping::Ok(ms)) => ms,
+                _ => u32::MAX,
+            }
+        }),
+        2 => indices
+            .sort_by_cached_key(|&i| (country_key(&rows[i].tag), server_name_key(&rows[i].tag))),
+        3 => indices.sort_by_cached_key(|&i| server_name_key(&rows[i].tag)),
+        _ => {}
+    }
+    indices
 }
 
 /// Every server in the profile, with the one in use marked and the rest a
@@ -3003,18 +3091,56 @@ fn Servers(frame: Frame) -> Element {
 fn ServerList(frame: Frame) -> Element {
     // A delete clicked once, by the row's place in the list; the second deletes.
     let armed = use_signal(|| None::<usize>);
-    let sections = server_sections(&frame.servers, &GROUP_OPEN());
-    let columns = ServerColumns::new(
-        SERVER_LIST_WIDTH(),
-        SERVER_NAME_WIDTH(),
-        SERVER_KIND_WIDTH(),
-    );
-    let grid = columns.map_or_else(|| SERVER_COLUMNS.to_owned(), |c| c.css());
-    // Where a drag began: which border, the pointer's place, the column's width.
-    let mut drag = use_signal(|| None::<(ColumnBorder, f64, f64)>);
+    let filter = SERVER_FILTER();
+    let order = SERVER_ORDER();
+    let pick_label = if frame.picking {
+        let total = frame.servers.len();
+        let remaining = frame
+            .servers
+            .iter()
+            .filter(|s| s.check == Check::Probing)
+            .count();
+        format!("Выбор {}/{total}", total - remaining)
+    } else {
+        "Выбрать лучший".to_owned()
+    };
+    let sections = if filter == 0 && order == 0 {
+        server_sections(&frame.servers, &GROUP_OPEN())
+    } else {
+        vec![Section {
+            starred: false,
+            group: None,
+            open: true,
+            has_current: false,
+            rows: visible_servers(&frame.servers, filter, order),
+        }]
+    };
+    let controller = use_context::<Controller>();
+    let busy = checking(&frame) || frame.picking;
+    let grid = server_grid();
+    let mut drag = use_signal(|| None::<(f64, f64)>);
 
     rsx! {
         div { style: "flex:1;min-height:0;display:flex;flex-direction:column;gap:7px",
+            div { class: "tool-line",
+                div { title: "Доступные — серверы, прошедшие проверку доступа",
+                    Options { labels: vec!["Все","Избранные","Доступные"], selected:filter, choose:move |i| *SERVER_FILTER.write() = i }
+                }
+                select { class:"pick", title:"Сортировка серверов", value:"{order}",
+                    onchange:move |e| *SERVER_ORDER.write() = e.value().parse().unwrap_or_default(),
+                    option { value:"0", selected:order==0, "По группам" }
+                    option { value:"1", selected:order==1, "По задержке" }
+                    option { value:"2", selected:order==2, "По стране" }
+                    option { value:"3", selected:order==3, "По названию" }
+                }
+                div { style:"margin-left:auto", title:"Проверить все серверы и выбрать самый быстрый из доступных. Отключённый туннель останется отключённым.",
+                    Button { label: pick_label,
+                        enabled: !busy && !frame.servers.is_empty(),
+                        onclick:move |_| controller.send(Command::PickBest),
+                        icon:rsx! { crate::icons::Pulse { size:16,color:ACCENT } }
+                    }
+                }
+            }
             div {
                 class: "list-head",
                 style: "display:grid;{grid};position:relative;padding:0 10px 6px;font-size:12px;\
@@ -3031,35 +3157,15 @@ fn ServerList(frame: Frame) -> Element {
                         }
                     }
                 },
-                if let Some(c) = columns {
-                    // Each grip is centred on the gap it stands in.
-                    for (border, left, start) in [
-                        (ColumnBorder::Name, SERVER_PAD + c.name, c.name),
-                        (ColumnBorder::Kind, SERVER_PAD + c.name + 12.0 + c.addr, c.kind),
-                    ] {
-                        div {
-                            key: "{border:?}",
-                            class: if drag().is_some_and(|(b, _, _)| b == border) { "col-grip dragging" } else { "col-grip" },
-                            style: "left:{left}px",
-                            title: "Потяните, чтобы изменить ширину. Двойной клик — как было",
-                            onmousedown: move |e: MouseEvent| {
-                                e.prevent_default();
-                                // The name holds still while the protocol's
-                                // border moves: the address gives and takes.
-                                if border == ColumnBorder::Kind && SERVER_NAME_WIDTH().is_none() {
-                                    *SERVER_NAME_WIDTH.write() = Some(c.name);
-                                }
-                                drag.set(Some((border, e.client_coordinates().x, start)));
-                            },
-                            ondoubleclick: move |_| match border {
-                                ColumnBorder::Name => *SERVER_NAME_WIDTH.write() = None,
-                                ColumnBorder::Kind => *SERVER_KIND_WIDTH.write() = None,
-                            },
-                        }
+                if let Some(c) = server_columns(SERVER_LIST_WIDTH(), SERVER_KIND_WIDTH()) {
+                    div {
+                        class: "col-grip", style:"left:{SERVER_PAD + c.0}px",
+                        title:"Изменить ширину. Двойной клик — сбросить",
+                        onmousedown:move |e:MouseEvent| {e.prevent_default();drag.set(Some((e.client_coordinates().x,c.1)));},
+                        ondoubleclick:move |_| *SERVER_KIND_WIDTH.write()=None,
                     }
                 }
-                span { "Имя" }
-                span { "Адрес" }
+                span { "Сервер и адрес" }
                 span { "Протокол" }
                 // The hint beside the tabs says it too, and leaves a narrow window.
                 span {
@@ -3070,7 +3176,7 @@ fn ServerList(frame: Frame) -> Element {
                 span {}
             }
             // Over the whole window while dragging, as the log's bar has it.
-            if let Some((border, from, start)) = drag() {
+            if let Some((from, start)) = drag() {
                 div {
                     class: "drag-veil cols",
                     onmousemove: move |e: MouseEvent| {
@@ -3081,22 +3187,8 @@ fn ServerList(frame: Frame) -> Element {
                         }
                         let moved = e.client_coordinates().x - from;
                         let width = SERVER_LIST_WIDTH();
-                        // Stored as the columns will draw it, so a drag past
-                        // a limit does not leave a stretch that moves nothing
-                        // on the way back.
-                        match border {
-                            ColumnBorder::Name => {
-                                let kind = SERVER_KIND_WIDTH();
-                                if let Some(c) = ServerColumns::new(width, Some(start + moved), kind) {
-                                    *SERVER_NAME_WIDTH.write() = Some(c.name);
-                                }
-                            }
-                            ColumnBorder::Kind => {
-                                let name = SERVER_NAME_WIDTH();
-                                if let Some(c) = ServerColumns::new(width, name, Some(start - moved)) {
-                                    *SERVER_KIND_WIDTH.write() = Some(c.kind);
-                                }
-                            }
+                        if let Some((_,kind)) = server_columns(width,Some(start-moved)) {
+                            *SERVER_KIND_WIDTH.write()=Some(kind);
                         }
                     },
                     onmouseup: move |_| drag.set(None),
@@ -3108,6 +3200,9 @@ fn ServerList(frame: Frame) -> Element {
                     div { style: "padding:22px 10px;font-size:14.5px;color:var(--color-neutral-600)",
                         "Серверов пока нет"
                     }
+                }
+                if filter != 0 && !frame.servers.is_empty() && sections.iter().all(|s| s.rows.is_empty()) {
+                    div { class:"empty-hint", if filter==1 {"Отметьте серверы звёздочкой"} else {"Нет подтверждённых серверов. Нажмите «Проверить доступ»."} }
                 }
                 for section in sections {
                     if section.starred {
@@ -3272,7 +3367,7 @@ fn SystemProxy(frame: Frame) -> Element {
     rsx! {
         div {
             style: "grid-column:1 / -1;display:flex;flex-direction:column;gap:8px;\
-                    padding:12px;border-radius:8px;\
+                    padding:12px;border-radius:12px;\
                     background-color:rgba(239,232,245,.03)",
             div { style: "display:flex;align-items:center;gap:11px",
                 crate::icons::Shield { size: 17, color: ACCENT }
@@ -3350,7 +3445,7 @@ fn ActionCard(
             // The resting tint and the hover are `.act-card` in app.css. Inline,
             // the tint outranked the hover, and the cards gave no sign of life.
             class: if enabled { "act act-card" } else { "act act-card disabled" },
-            style: "display:flex;align-items:center;gap:11px;padding:12px;border-radius:8px;{tone}",
+            style: "display:flex;align-items:center;gap:11px;padding:12px;border-radius:12px;{tone}",
             onclick: move |e| if enabled { onclick.call(e) },
             {icon}
             div { style: "display:flex;flex-direction:column;gap:2px;min-width:0",
@@ -3569,6 +3664,9 @@ fn Connections(frame: Frame) -> Element {
     let query = TABLE_QUERY();
     let rule = TABLE_RULE();
     let rows = table_rows(&frame.connections, &query, rule.as_deref(), TABLE_SORT());
+    let grouped = TABLE_GROUPED();
+    let mut folded = use_signal(std::collections::HashSet::<String>::new);
+    let groups = traffic_groups(&rows, grouped, TABLE_SORT());
     let choices = rule_choices(&frame.routing, &frame.connections);
     let narrowed = !query.trim().is_empty() || rule.is_some();
     let nothing = match &rule {
@@ -3645,10 +3743,10 @@ fn Connections(frame: Frame) -> Element {
                 }
             }
 
-            div { style: "flex:none;display:flex;align-items:center;gap:12px",
+            div { class:"table-controls",
                 // The box keeps its width and the hint beside it gives way:
                 // squeezed by the hint, it cut its own placeholder short.
-                div { class: "search", style: "flex:0 1 380px;min-width:220px",
+                div { class: "search", style: "flex:1 1 156px;min-width:124px",
                     crate::icons::Search { size: 15, color: MUTED }
                     input {
                         class: "field bare",
@@ -3671,6 +3769,8 @@ fn Connections(frame: Frame) -> Element {
                     }
                 }
                 RuleFilter { choices, total: frame.connections.len() }
+                button { class: if grouped {"pick chosen"} else {"pick"}, onclick:move |_| *TABLE_GROUPED.write() = !grouped, "По процессам" }
+                SortHeader {label:"Всего",most:Sort::TotalMost,least:Sort::TotalLeast}
                 GivesWay {
                     style: "flex:1 1 0;font-size:12.5px;color:var(--color-neutral-600)",
                     parts: vec![if !note.is_empty() {
@@ -3711,7 +3811,25 @@ fn Connections(frame: Frame) -> Element {
                         "{nothing}"
                     }
                 }
-                for row in rows.iter().copied() {
+                for group in &groups {
+                    div { key:"group-{group.name}",
+                        if grouped {
+                            button { class:"process-head",
+                                onclick:{
+                                    let name=group.name.clone();
+                                    move |_| {
+                                        let mut set=folded.write();
+                                        if !set.remove(&name) {set.insert(name.clone());}
+                                    }
+                                },
+                                if folded.read().contains(&group.name) {"▸"} else {"▾"}
+                                ProcessIcon { name:group.name.clone() }
+                                "{group.name} · {group.rows.len()}"
+                                span {style:"margin-left:auto", "↓ {bytes(group.down)}   ↑ {bytes(group.up)}" }
+                            }
+                        }
+                        if !grouped || !folded.read().contains(&group.name) {
+                for row in group.rows.iter().copied() {
                     div {
                         key: "{row.id}",
                         class: "row",
@@ -3747,11 +3865,13 @@ fn Connections(frame: Frame) -> Element {
                         span {
                             style: "min-width:0;overflow:hidden;white-space:nowrap;font-size:13.5px;\
                                     color:var(--color-neutral-400)",
+                            class:"process-cell",
+                            if let Some(name)=row.process.clone() { ProcessIcon { name } }
                             "{row.process.clone().unwrap_or_else(|| String::from(\"—\"))}"
                         }
                         span {
                             style: "overflow:hidden;white-space:nowrap;font-size:12.5px;\
-                                    color:{route_color(row.closed_at.is_some())}",
+                                    color:{route_color(row.route,row.closed_at.is_some())}",
                             title: "правило: {row.rule}",
                             if row.closed_at.is_some() { "закрыто" } else { "{route_short(row.route)}" }
                         }
@@ -3769,6 +3889,9 @@ fn Connections(frame: Frame) -> Element {
                 }
             }
 
+                }
+                }
+                }
             // Inside the padded column, not after it: a closing brace once
             // ended the column early, and the log ran edge to edge beneath it.
             LogDock { revision: crate::logs::revision() }
@@ -3790,7 +3913,26 @@ fn Connections(frame: Frame) -> Element {
 fn Routing(frame: Frame) -> Element {
     let controller = use_context::<Controller>();
     let view = &frame.routing;
-    let query = use_signal(String::new);
+    let mut expanded = use_signal(|| false);
+    let n = view.limited;
+    let warning = if n == 0 {
+        "Ограничения маршрутизации".to_string()
+    } else {
+        let noun = plural(n as u64, "правило", "правила", "правил");
+        let verb = if n % 10 == 1 && n % 100 != 11 {
+            "работает"
+        } else {
+            "работают"
+        };
+        format!("{noun} {verb} с ограничениями")
+    };
+    let query = use_signal(|| {
+        frame
+            .check
+            .as_ref()
+            .map(|r| r.input.clone())
+            .unwrap_or_default()
+    });
     // The editor belongs to this screen; leaving the screen closes it.
     use_drop(|| *DRAFT.write() = None);
 
@@ -3819,7 +3961,7 @@ fn Routing(frame: Frame) -> Element {
             if view.rules.is_empty() {
                 div {
                     style: "flex:none;display:flex;align-items:center;gap:13px;padding:16px;\
-                            border-radius:8px;background-color:var(--color-surface);\
+                            border-radius:12px;background-color:var(--color-surface);\
                             box-shadow:inset 0 0 0 1px rgba(238,130,196,.24)",
                     div { style: "display:flex;flex-direction:column;gap:3px;min-width:0",
                         span { style: "font-size:14.5px", "Правил пока нет" }
@@ -3845,14 +3987,14 @@ fn Routing(frame: Frame) -> Element {
             if !view.warnings.is_empty() {
                 div {
                     style: "flex:none;display:flex;flex-direction:column;gap:5px;padding:12px;\
-                            border-radius:8px;\
+                            border-radius:12px;\
                             background-color:rgba(203,186,244,.07);\
                             box-shadow:inset 0 0 0 1px rgba(203,186,244,.18)",
-                    span {
-                        style: "font-size:12px;letter-spacing:.09em;text-transform:uppercase;\
-                                color:var(--color-neutral-500)",
-                        "Что в правилах не сработает"
+                    button { class:"warning-fold", onclick:move |_| expanded.toggle(),
+                        "⚠  {warning}"
+                        if expanded() { "  ▴" } else { "  ▾" }
                     }
+                    if expanded() {
                     for (n, warning) in view.warnings.iter().enumerate() {
                         span {
                             key: "{n}",
@@ -3862,11 +4004,12 @@ fn Routing(frame: Frame) -> Element {
                         }
                     }
                 }
+                }
             }
 
             Checker {
                 query,
-                result: frame.check.clone(),
+                result: frame.check.clone().filter(|r|r.input == query().trim()),
                 suggested: suggested_action(view.fallback),
                 onask: {
                     let controller = controller.clone();
@@ -3875,7 +4018,7 @@ fn Routing(frame: Frame) -> Element {
             }
 
             div { style: "flex:1;min-height:0;display:flex;align-items:stretch",
-                RuleList { view: view.clone(), vpn: frame.vpn.name.is_some() }
+                RuleList { matched: frame.check.as_ref().filter(|r| r.input == query().trim() && !crate::rule_text::looks_like_condition(&query())).and_then(|c| c.index), view: view.clone(), vpn: frame.vpn.name.is_some() }
             }
         }
         if let Some(draft) = DRAFT() {
@@ -4153,7 +4296,15 @@ fn RuleSwitch(at: usize, on: bool) -> Element {
 }
 
 #[component]
-fn RuleList(view: crate::engine::RoutingView, vpn: bool) -> Element {
+fn RuleList(view: crate::engine::RoutingView, vpn: bool, matched: Option<usize>) -> Element {
+    let mut dragging = use_signal(|| None::<usize>);
+    use_effect(use_reactive!(|(matched)| {
+        if let Some(i) = matched {
+            let _ = document::eval(&format!(
+                "document.getElementById('rule-{i}')?.scrollIntoView({{block:'nearest'}})"
+            ));
+        }
+    }));
     let controller = use_context::<Controller>();
     // The rule whose delete was clicked once; the second click deletes it.
     let mut armed = use_signal(|| None::<usize>);
@@ -4163,7 +4314,7 @@ fn RuleList(view: crate::engine::RoutingView, vpn: bool) -> Element {
     rsx! {
         div {
             style: "flex:1;min-width:0;display:flex;flex-direction:column;gap:9px;padding:16px;\
-                    background-color:var(--color-surface);border-radius:8px;\
+                    background-color:var(--color-surface);border-radius:12px;\
                     box-shadow:var(--shadow-sm)",
             // The card's own button, on its heading's line: the heading of the
             // screen held it, over the preset bar's own button, and the two
@@ -4185,6 +4336,12 @@ fn RuleList(view: crate::engine::RoutingView, vpn: bool) -> Element {
             div {
                 style: "flex:1;min-height:0;overflow-y:scroll;overflow-x:hidden;\
                         display:flex;flex-direction:column;gap:5px",
+                class: if dragging().is_some() {"drag-rules"} else {"rule-list"},
+                onmouseup:move |_| dragging.set(None),
+                onmousemove:move |e:MouseEvent| {
+                    use dioxus::prelude::dioxus_elements::input_data::MouseButton;
+                    if dragging().is_some() && !e.held_buttons().contains(MouseButton::Primary) {dragging.set(None);}
+                },
                 if view.rules.is_empty() {
                     span {
                         style: "padding:14px 2px;font-size:14px;line-height:1.5;\
@@ -4197,7 +4354,20 @@ fn RuleList(view: crate::engine::RoutingView, vpn: bool) -> Element {
                         key: "{at}",
                         // Off by class, not by inline style (rule 1): the text and
                         // the action fade, the switch does not.
-                        class: if rule.enabled { "rule-row" } else { "rule-row off" },
+                        id: "rule-{at}",
+                        class: if dragging()==Some(at) { "rule-row moving" } else if matched==Some(at) { "rule-row matched" } else if rule.enabled { "rule-row" } else { "rule-row off" },
+                        onmouseup: {
+                            let controller=controller.clone();
+                            move |e:MouseEvent| {
+                                let from=dragging();
+                                dragging.set(None);
+                                if let Some(from)=from && from!=at {
+                                    e.stop_propagation();
+                                    armed.set(None);
+                                    controller.send(Command::MoveRule {from,to:at});
+                                }
+                            }
+                        },
                         // Wraps: the action and the tools go under the text
                         // when they do not fit beside the number and 240px of
                         // text. Beside it at any width, the text column
@@ -4223,6 +4393,18 @@ fn RuleList(view: crate::engine::RoutingView, vpn: bool) -> Element {
                         div {
                             class: "rule-body",
                             style: "flex:1 1 270px;min-width:0;display:flex;align-items:flex-start;gap:11px",
+                            span { class:"rule-handle", title:"Перетащить правило",
+                                onmousedown:move |e:MouseEvent| {
+                                    use dioxus::prelude::dioxus_elements::input_data::MouseButton;
+                                    if e.trigger_button()==Some(MouseButton::Primary) {
+                                        e.prevent_default();
+                                        e.stop_propagation();
+                                        dragging.set(Some(at));
+                                    }
+                                },
+                                onclick:move |e:MouseEvent|e.stop_propagation(),
+                                "⠿"
+                            }
                             // The number is the rule: first match wins, so the
                             // order is not decoration.
                             span {
@@ -4450,7 +4632,7 @@ fn Checker(
 #[component]
 fn ActionPill(action: bliss_proto::Action) -> Element {
     let (text, border) = match action {
-        bliss_proto::Action::Proxy => ("rgba(238,130,196,.14)", ACCENT),
+        bliss_proto::Action::Proxy => ("rgba(238,130,196,.14)", PROXY_TONE),
         bliss_proto::Action::Direct => ("rgba(114,207,158,.14)", GOOD),
         bliss_proto::Action::Block => ("rgba(229,107,111,.14)", BAD),
         bliss_proto::Action::Vpn => ("rgba(126,179,238,.14)", VPN_TONE),
@@ -4467,11 +4649,16 @@ fn ActionPill(action: bliss_proto::Action) -> Element {
     }
 }
 
-fn route_color(closed: bool) -> &'static str {
+fn route_color(route: bliss_core::Route, closed: bool) -> &'static str {
     if closed {
         "var(--color-neutral-600)"
     } else {
-        "var(--color-accent-300)"
+        match route {
+            bliss_core::Route::Direct => GOOD,
+            bliss_core::Route::Proxy => PROXY_TONE,
+            bliss_core::Route::Blocked => BAD,
+            bliss_core::Route::Vpn => VPN_TONE,
+        }
     }
 }
 
@@ -5102,10 +5289,7 @@ mod tests {
     /// and no other's, and a narrow window lost the table's order.
     #[test]
     fn table_columns_do_not_grow_with_their_text() {
-        let measured = ServerColumns::new(900.0, Some(400.0), None)
-            .expect("room for the columns")
-            .css();
-        for columns in [CONNECTION_COLUMNS, SERVER_COLUMNS, measured.as_str()] {
+        for columns in [CONNECTION_COLUMNS, SERVER_COLUMNS] {
             let tracks = columns
                 .strip_prefix("grid-template-columns:")
                 .and_then(|rest| rest.split(';').next())
@@ -5119,35 +5303,16 @@ mod tests {
         }
     }
 
-    /// However the server list's columns are dragged, the row fits the list:
-    /// name, address and protocol never take more than the room there is, and
-    /// neither text column goes below its least. With nothing dragged, the
-    /// name and the address share as the fractions did.
     #[test]
     fn dragged_server_columns_still_fit_the_list() {
         for width in [520.0, 700.0, 900.0, 1400.0, 2600.0] {
-            let room = width - SERVER_PAD * 2.0 - SERVER_FIXED;
-            for name in [None, Some(-500.0), Some(10.0), Some(300.0), Some(5000.0)] {
-                for kind in [None, Some(-50.0), Some(40.0), Some(200.0), Some(5000.0)] {
-                    let c = ServerColumns::new(width, name, kind).expect("room");
-                    assert!(
-                        (c.name + c.addr + c.kind - room).abs() < 0.01,
-                        "{width} {name:?} {kind:?}: {c:?}"
-                    );
-                    assert!(
-                        c.name >= MIN_TEXT_COLUMN && c.addr >= MIN_TEXT_COLUMN,
-                        "{c:?}"
-                    );
-                    assert!(c.kind >= 70.0, "{c:?}");
-                }
+            for size in [None, Some(-20.0), Some(5000.0)] {
+                let (name, kind) = server_columns(width, size).unwrap();
+                assert!(name >= 130.0 && kind >= 70.0);
+                assert!((name + kind + SERVER_FIXED + 2.0 * SERVER_PAD - width).abs() < 0.01);
             }
         }
-        let c = ServerColumns::new(1000.0, None, None).expect("room");
-        assert_eq!(c.kind, SERVER_KIND);
-        // The name's share, as `SERVER_COLUMNS` gives it before measuring.
-        assert!((c.name / c.addr - 1.6 / 1.0).abs() < 0.01, "{c:?}");
-        // Too narrow for a table: the fractions draw it, as before measuring.
-        assert_eq!(ServerColumns::new(300.0, None, None), None);
+        assert_eq!(server_columns(300.0, None), None);
     }
 
     /// The address line says a name once. The card read `host · host:443`
@@ -5239,7 +5404,7 @@ mod tests {
     fn radius_literals_match_the_design_tokens() {
         for (token, literal) in [
             ("--radius-sm", "4px"),
-            ("--radius-md", "8px"),
+            ("--radius-md", "12px"),
             // The rule editor's corners, in app.css.
             ("--radius-lg", "14px"),
         ] {
@@ -5369,6 +5534,35 @@ mod tests {
     }
 
     #[test]
+    fn server_views_retain_original_indices_and_require_real_access() {
+        use crate::engine::ServerRow;
+        let rows = [
+            ServerRow {
+                tag: "🇫🇷 Paris".into(),
+                ping: Ping::Ok(4),
+                check: Check::Down,
+                ..Default::default()
+            },
+            ServerRow {
+                tag: "🇦🇹 Wien".into(),
+                favorite: true,
+                check: Check::Ok(55),
+                ..Default::default()
+            },
+            ServerRow {
+                tag: "Berlin".into(),
+                check: Check::Ok(13),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(visible_servers(&rows, 0, 1), [2, 1, 0]);
+        assert_eq!(visible_servers(&rows, 1, 0), [1]);
+        assert_eq!(visible_servers(&rows, 2, 1), [2, 1]);
+        assert_eq!(visible_servers(&rows, 0, 2), [1, 0, 2]);
+        assert_eq!(visible_servers(&rows, 0, 3), [2, 0, 1]);
+    }
+
+    #[test]
     fn the_table_searches_and_sorts_what_it_shows() {
         let row = |id: u64, target: &str, process: Option<&str>, down: u64, up: u64| {
             bliss_core::Snapshot {
@@ -5413,6 +5607,35 @@ mod tests {
         let local = Some("Локальная сеть");
         assert_eq!(ids(table_rows(&rows, "", local, Sort::Newest)), [2]);
         assert!(table_rows(&rows, "chrome", local, Sort::Newest).is_empty());
+        assert_eq!(ids(table_rows(&rows, "", None, Sort::TotalMost)), [2, 3, 1]);
+        rows[2].process = Some("Chrome.exe".into());
+        rows[2].down = 500;
+        let shown = table_rows(&rows, "", None, Sort::TotalMost);
+        let groups = traffic_groups(&shown, true, Sort::TotalMost);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].name, "Chrome.exe");
+        assert_eq!((groups[0].down, groups[0].up), (510, 550));
+        assert_eq!(
+            traffic_groups(&shown, true, Sort::TotalLeast)[0].name,
+            "telegram.exe"
+        );
+    }
+
+    #[test]
+    fn log_search_intersects_severity_and_ignores_case() {
+        use crate::logs::{Line, Severity};
+        let line = |level, text: &str| Line {
+            time: "12:34".into(),
+            level,
+            text: text.into(),
+        };
+        let mut lines = vec![
+            line(Severity::Info, "Сервер"),
+            line(Severity::Warn, "Нет сервера"),
+            line(Severity::Warn, "Timeout"),
+        ];
+        filter_log(&mut lines, 2, " СЕРВЕР ");
+        assert_eq!(lines, [line(Severity::Warn, "Нет сервера")]);
     }
 
     #[test]
@@ -5841,7 +6064,18 @@ fn LogStrip(revision: u64) -> Element {
     /// whole buffer twice a second.
     const SHOWN: usize = 200;
 
-    let lines = crate::logs::history(SHOWN);
+    let mut paused = use_signal(|| None::<Vec<crate::logs::Line>>);
+    let mut level = use_signal(|| 0usize);
+    let mut search = use_signal(String::new);
+    let query = search();
+    let frozen = paused.read().is_some();
+    let mut lines = paused().unwrap_or_else(|| crate::logs::history(crate::logs::CAPACITY));
+    filter_log(&mut lines, level(), &query);
+    let limit = if frozen || !query.trim().is_empty() || level() != 0 {
+        crate::logs::CAPACITY
+    } else {
+        SHOWN
+    };
     // What the last copy did. Stays until the next one rather than fading on a
     // timer: a confirmation that disappears while you are still looking at it
     // leaves you unsure whether you saw it.
@@ -5853,21 +6087,33 @@ fn LogStrip(revision: u64) -> Element {
             style: "flex:1;min-height:0;display:flex;flex-direction:column;gap:9px",
             div { style: "display:flex;align-items:center;gap:10px",
                 span { style: "font:700 14px/1 var(--font-heading)", "Журнал" }
-                span { class: "tag tag-accent", style: "font-size:11px;padding:2px 8px", "live" }
+                button {class:if frozen {"pick chosen"} else {"pick"},
+                    onclick:move |_| paused.set((!frozen).then(||crate::logs::history(crate::logs::CAPACITY))),
+                    if frozen {"Продолжить"} else {"Пауза"}
+                }
+                button { class:"pick",title:"Очистить журнал в окне. Файл останется на диске.",
+                    onclick:move |_| {
+                        crate::logs::clear();
+                        if frozen {paused.set(Some(Vec::new()));}
+                        copied.set("Журнал очищен".into());
+                    }, "Очистить"
+                }
                 span {
                     style: "margin-left:auto;font-size:12.5px;color:var(--color-neutral-600);\
                             min-width:0;overflow:hidden;white-space:nowrap",
                     "{note}"
                 }
                 Button {
-                    label: "Скопировать всё",
+                    label: "Копировать",
                     enabled: !lines.is_empty(),
-                    onclick: move |_| {
+                    onclick: {
+                        let all=lines.clone();
+                        move |_| {
                         // Oldest first, the other way round from the screen. A
                         // log is read downwards through time once it has been
                         // pasted somewhere, and the note says which way it went
                         // so the order is not a surprise.
-                        let all = crate::logs::history(crate::logs::CAPACITY);
+
                         let text = all
                             .iter()
                             .rev()
@@ -5879,19 +6125,23 @@ fn LogStrip(revision: u64) -> Element {
                         } else {
                             "буфер обмена занят другой программой".to_owned()
                         });
-                    },
+                    }},
                     icon: rsx! { crate::icons::Copy { size: 15, color: ACCENT } },
                 }
             }
+            div {class:"tool-line",
+                Options {labels:vec!["Все","Info","Warn","Error"],selected:level(),choose:move |i| level.set(i)}
+                input {class:"field",style:"flex:1;min-width:110px;padding:7px 10px;border:none;color:var(--color-text);font-size:14px",placeholder:"Поиск в журнале",value:"{search}",oninput:move |e| search.set(e.value())}
+            }
             div {
                 style: "flex:1;min-height:0;overflow-y:scroll;overflow-x:hidden;\
-                        background-color:#120c1a;border-radius:4px;padding:9px 12px;\
+                        background-color:var(--field-bg);border-radius:8px;padding:9px 12px;\
                         display:flex;flex-direction:column;gap:4px;\
                         font-family:ui-monospace,Consolas,monospace;font-size:12.5px;line-height:1.5",
                 if lines.is_empty() {
                     span { style: "color:var(--color-neutral-700)", "пока тихо" }
                 }
-                for (n, line) in lines.iter().enumerate() {
+                for (n, line) in lines.iter().take(limit).enumerate() {
                     div {
                         key: "{n}",
                         class: "logline",
@@ -5949,6 +6199,15 @@ fn row_as_text(row: &bliss_core::Snapshot) -> String {
     )
 }
 
+fn filter_log(lines: &mut Vec<crate::logs::Line>, level: usize, search: &str) {
+    let query = search.trim().to_lowercase();
+    let severity = ["", "info", "warn", "error"][level];
+    lines.retain(|line| {
+        (level == 0 || severity == line.level.label())
+            && (query.is_empty() || as_text(line).to_lowercase().contains(&query))
+    });
+}
+
 /// One log line as text, which is what goes on the clipboard.
 ///
 /// The level is padded so a pasted block lines up in whatever it is pasted
@@ -5980,12 +6239,50 @@ fn zoom_for(width: f64, height: f64) -> f64 {
     (zoom * 20.0).floor() / 20.0
 }
 
+#[derive(Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Appearance {
+    palette: usize,
+    scale: usize,
+    compact: bool,
+}
+
+static LOOK: GlobalSignal<Appearance> = Signal::global(|| {
+    let mut prefs: Appearance = crate::work_dir()
+        .ok()
+        .and_then(|p| std::fs::read(p.join("appearance.json")).ok())
+        .and_then(|data| serde_json::from_slice(&data).ok())
+        .unwrap_or_default();
+    prefs.palette = prefs.palette.min(2);
+    prefs.scale = prefs.scale.min(3);
+    prefs
+});
+
+fn save_look(prefs: Appearance) {
+    *LOOK.write() = prefs;
+    if let Ok(dir) = crate::work_dir()
+        && let Ok(bytes) = serde_json::to_vec(&prefs)
+        && let Err(err) = std::fs::write(dir.join("appearance.json"), bytes)
+    {
+        tracing::warn!("appearance: {err}");
+    }
+}
+
+fn display_zoom(width: f64, height: f64) -> f64 {
+    let auto = zoom_for(width, height);
+    if TRAY_MENU() {
+        return auto;
+    }
+    let factor = [1.0, 0.9, 1.1, 1.2][LOOK().scale];
+    (auto * factor).min((width / 810.0).min(height / 510.0).max(1.0))
+}
+
 /// Scales the page with the window; see `zoom_for`.
 #[component]
 fn WindowZoom() -> Element {
     let desktop = dioxus::desktop::window();
     let applied = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(1.0_f64)));
-    use_hook({
+    use_effect({
         let desktop = desktop.clone();
         let applied = applied.clone();
         move || apply_zoom(&desktop, &applied)
@@ -6011,7 +6308,7 @@ fn apply_zoom(desktop: &dioxus::desktop::DesktopContext, applied: &std::cell::Ce
     if width < 100.0 || height < 100.0 {
         return;
     }
-    let zoom = zoom_for(width, height);
+    let zoom = display_zoom(width, height);
     if zoom != applied.get() {
         applied.set(zoom);
         desktop.set_zoom_level(zoom);
@@ -6028,7 +6325,7 @@ fn logical_size(window: &Window) -> (f64, f64) {
 fn viewport() -> (f64, f64) {
     let desktop = dioxus::desktop::window();
     let (width, height) = logical_size(&desktop.window);
-    let zoom = zoom_for(width, height);
+    let zoom = display_zoom(width, height);
     (width / zoom, height / zoom)
 }
 
@@ -6045,12 +6342,26 @@ fn toast_shown(toast: Option<crate::engine::Toast>, in_menu: bool) -> Option<cra
 }
 
 #[component]
+fn Sparkles() -> Element {
+    rsx! {
+        div {class:"sparkles",
+            for i in 0..12 {
+                i {key:"{i}",style:"transform:rotate({i*30}deg)",b {"✦"}}
+            }
+        }
+    }
+}
+
+#[component]
 fn ToastLine(toast: Option<crate::engine::Toast>) -> Element {
     let Some(toast) = toast else {
         return rsx! {};
     };
     rsx! {
-        div { key: "{toast.id}", class: if toast.bad { "toast bad" } else { "toast" }, "{toast.text}" }
+        div { key: "{toast.id}", class: if toast.bad { "toast bad" } else { "toast" },
+            if toast.text.starts_with("Ачивка:") {Sparkles {}}
+            "{toast.text}"
+        }
     }
 }
 
@@ -6149,6 +6460,8 @@ fn table_rows<'a>(
         .collect();
     match sort {
         Sort::Newest => {}
+        Sort::TotalMost => shown.sort_by_key(|r| std::cmp::Reverse(r.down.saturating_add(r.up))),
+        Sort::TotalLeast => shown.sort_by_key(|r| r.down.saturating_add(r.up)),
         Sort::DownMost => shown.sort_by_key(|row| std::cmp::Reverse(row.down)),
         Sort::DownLeast => shown.sort_by_key(|row| row.down),
         Sort::UpMost => shown.sort_by_key(|row| std::cmp::Reverse(row.up)),
@@ -6156,6 +6469,77 @@ fn table_rows<'a>(
     }
     shown
 }
+
+#[derive(Default)]
+struct ProcessGroup<'a> {
+    name: String,
+    rows: Vec<&'a bliss_core::Snapshot>,
+    down: u64,
+    up: u64,
+}
+
+fn traffic_groups<'a>(
+    rows: &[&'a bliss_core::Snapshot],
+    grouped: bool,
+    sort: Sort,
+) -> Vec<ProcessGroup<'a>> {
+    if !grouped {
+        return vec![ProcessGroup {
+            rows: rows.to_vec(),
+            ..Default::default()
+        }];
+    }
+    let mut by_name = std::collections::HashMap::new();
+    let mut groups = Vec::<ProcessGroup>::new();
+    for &row in rows {
+        let name = row.process.as_deref().unwrap_or("Без процесса");
+        let i = *by_name.entry(name).or_insert_with(|| {
+            groups.push(ProcessGroup {
+                name: name.to_owned(),
+                ..Default::default()
+            });
+            groups.len() - 1
+        });
+        let g = &mut groups[i];
+        g.down = g.down.saturating_add(row.down);
+        g.up = g.up.saturating_add(row.up);
+        g.rows.push(row);
+    }
+    if sort != Sort::Newest {
+        groups.sort_by_key(|g| {
+            let size = match sort {
+                Sort::DownMost | Sort::DownLeast => g.down,
+                Sort::UpMost | Sort::UpLeast => g.up,
+                _ => g.up.saturating_add(g.down),
+            };
+            if matches!(sort, Sort::DownLeast | Sort::UpLeast | Sort::TotalLeast) {
+                size
+            } else {
+                u64::MAX - size
+            }
+        });
+    }
+    groups
+}
+
+#[component]
+fn ProcessIcon(name: String) -> Element {
+    let icon = process_icon::lookup(&name);
+    if let Some(url) = icon {
+        rsx! {span { class:"app-icon",style:"background-image:{url}" }}
+    } else {
+        let initial = name
+            .chars()
+            .next()
+            .unwrap_or('?')
+            .to_uppercase()
+            .to_string();
+        rsx! {span {class:"app-icon initial","{initial}"}}
+    }
+}
+
+#[path = "process_icon.rs"]
+mod process_icon;
 
 /// A column header that orders the table by its traffic: most first, then
 /// least first, then back to the engine's own order.
@@ -6167,7 +6551,7 @@ fn SortHeader(label: &'static str, most: Sort, least: Sort) -> Element {
     } else if sort == least {
         (" ↑", "сначала меньше всего; ещё клик — как было")
     } else {
-        ("", "упорядочить по трафику")
+        (" ↕", "упорядочить по трафику")
     };
     rsx! {
         span {
@@ -7179,7 +7563,7 @@ fn CardDialog(card: crate::engine::Card) -> Element {
                             svg {
                                 width: "240", height: "240",
                                 view_box: "-4 -4 {span_of} {span_of}",
-                                style: "border-radius:8px",
+                                style: "border-radius:12px",
                                 rect { x: "-4", y: "-4", width: "{span_of}", height: "{span_of}", fill: "#ffffff" }
                                 path { d: "{code.path}", fill: "#140f1d" }
                             }
@@ -7377,66 +7761,23 @@ fn RuleFilter(choices: Vec<(String, usize)>, total: usize) -> Element {
 
 // --- the server list ------------------------------------------------------------
 
-/// The server list's columns: name, address, protection, ping, and the bin.
-/// Name and address never grow past their share, for the reason given at
-/// `CONNECTION_COLUMNS`. This is the shape before the header has measured the
-/// list; after that `ServerColumns` gives it in pixels.
-const SERVER_COLUMNS: &str =
-    "grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 136px 78px 92px;gap:12px";
-const SERVER_KIND: f64 = 136.0;
-/// Ping, the star, the card and the bin, and the four gaps between the five columns.
-const SERVER_FIXED: f64 = 78.0 + 92.0 + 4.0 * 12.0;
-/// The row's padding on either side, as the header has it.
+/// The server and address share the flexible track.
+const SERVER_COLUMNS: &str = "grid-template-columns:minmax(0,1fr) 136px 78px 104px;gap:12px";
+const SERVER_FIXED: f64 = 78.0 + 104.0 + 36.0;
 const SERVER_PAD: f64 = 10.0;
-/// Narrower than this, a name or an address is no longer worth a column.
-const MIN_TEXT_COLUMN: f64 = 80.0;
-
-/// The server list's columns in pixels, once the list's width is known.
-///
-/// The name and the protocol can be dragged wider or narrower — VPN providers
-/// name their servers at length, and a name cut at 22 characters left servers
-/// that could not be told apart. The address takes what is left, so the row
-/// always fits the list, whatever the window does after a drag.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct ServerColumns {
-    name: f64,
-    addr: f64,
-    kind: f64,
+fn server_columns(width: f64, kind: Option<f64>) -> Option<(f64, f64)> {
+    let room = width - 2.0 * SERVER_PAD - SERVER_FIXED;
+    if room < 200.0 {
+        return None;
+    }
+    let kind = kind.unwrap_or(136.0).clamp(70.0, (room - 130.0).min(320.0));
+    Some((room - kind, kind))
 }
-
-impl ServerColumns {
-    /// `width` is the list's content width; `name` and `kind` what someone
-    /// dragged them to, if they did.
-    fn new(width: f64, name: Option<f64>, kind: Option<f64>) -> Option<Self> {
-        let text = width - SERVER_PAD * 2.0 - SERVER_FIXED;
-        if text < MIN_TEXT_COLUMN * 2.0 + 70.0 {
-            return None;
-        }
-        let kind = kind
-            .unwrap_or(SERVER_KIND)
-            .clamp(70.0, (text - MIN_TEXT_COLUMN * 2.0).min(320.0))
-            .round();
-        let rest = text - kind;
-        // The default share is the one the fractions above give.
-        let name = name
-            .unwrap_or(rest * 1.6 / 2.6)
-            .clamp(MIN_TEXT_COLUMN, rest - MIN_TEXT_COLUMN)
-            .round();
-        Some(Self {
-            name,
-            addr: rest - name,
-            kind,
-        })
-    }
-
-    /// The address is `1fr` rather than its pixels, so that a grouped row,
-    /// indented by 20px, loses them from the address and not off its end.
-    fn css(&self) -> String {
-        format!(
-            "grid-template-columns:{}px minmax(0,1fr) {}px 78px 92px;gap:12px",
-            self.name, self.kind
-        )
-    }
+fn server_grid() -> String {
+    server_columns(SERVER_LIST_WIDTH(), SERVER_KIND_WIDTH()).map_or_else(
+        || SERVER_COLUMNS.into(),
+        |(_, kind)| format!("grid-template-columns:minmax(0,1fr) {kind}px 78px 104px;gap:12px"),
+    )
 }
 
 /// How many characters of text `px` wide fit, at `size` pixels a letter.
@@ -7447,15 +7788,6 @@ impl ServerColumns {
 /// leaves room for a name of capitals rather than cutting it mid-letter.
 fn letters_in(px: f64, size: f64) -> usize {
     ((px / (size * 0.6)).floor() as usize).max(4)
-}
-
-/// Which border between the server list's columns a drag moves.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum ColumnBorder {
-    /// Between the name and the address: moves the name's right edge.
-    Name,
-    /// Between the address and the protocol: moves the protocol's left edge.
-    Kind,
 }
 
 /// A run of the server list: the starred servers, the servers added by hand,
@@ -7565,19 +7897,7 @@ fn ServerLine(
     let controller = use_context::<Controller>();
     let select = controller.clone();
     let arming = armed() == Some(index);
-    let columns = ServerColumns::new(
-        SERVER_LIST_WIDTH(),
-        SERVER_NAME_WIDTH(),
-        SERVER_KIND_WIDTH(),
-    );
-    let grid = columns.map_or_else(|| SERVER_COLUMNS.to_owned(), |c| c.css());
-    // Cut to the columns' measured widths; 22 and 26 letters before the list
-    // has been measured, as the fractions drew it in the default window.
-    let (name_letters, addr_letters) = columns.map_or((22, 26), |c| {
-        let indent = if grouped { 20.0 } else { 0.0 };
-        (letters_in(c.name, 14.5), letters_in(c.addr - indent, 13.5))
-    });
-    let name = elide(&server.tag, name_letters);
+    let grid = server_grid();
     let tag = server.tag.clone();
     let star = controller.clone();
     let star_tag = server.tag.clone();
@@ -7606,16 +7926,9 @@ fn ServerLine(
                     armed.set(None);
                 }
             },
-            span {
-                style: "font-size:14.5px;min-width:0;overflow:hidden;white-space:nowrap",
-                title: "{server.tag}",
-                "{name}"
-            }
-            span {
-                style: "min-width:0;overflow:hidden;white-space:nowrap;font-size:13.5px;\
-                        color:var(--color-neutral-400);font-family:ui-monospace,Consolas,monospace",
-                title: "{server.addr}",
-                "{elide(&server.addr, addr_letters)}"
+            div { class:"server-id",
+                span { title:"{server.tag}", "{server.tag}" }
+                small { title:"{server.addr}", "{server.addr}" }
             }
             span {
                 style: "overflow:hidden;white-space:nowrap;font-size:13px;color:var(--color-neutral-500)",
@@ -7638,7 +7951,7 @@ fn ServerLine(
                         star.send(Command::Favorite { index, tag: star_tag.clone(), on: !favorite });
                     },
                     icon: rsx! {
-                        crate::icons::Star { size: 14, color: if favorite { ACCENT } else { MUTED }, filled: favorite }
+                        crate::icons::Star { size: 17, color: if favorite { ACCENT } else { MUTED }, filled: favorite }
                     },
                 }
             }
@@ -7651,7 +7964,7 @@ fn ServerLine(
                         let tag = tag.clone();
                         move |_| controller.send(Command::ServerCard { index, tag: tag.clone() })
                     },
-                    icon: rsx! { crate::icons::Info { size: 14, color: MUTED } },
+                    icon: rsx! { crate::icons::Info { size: 17, color: MUTED } },
                 }
                 IconButton {
                     title,
@@ -7666,7 +7979,7 @@ fn ServerLine(
                         }
                     },
                     icon: rsx! {
-                        crate::icons::Trash { size: 14, color: if arming { BAD } else { MUTED } }
+                        crate::icons::Trash { size: 17, color: if arming { BAD } else { MUTED } }
                     },
                 }
             }
@@ -7716,7 +8029,7 @@ fn Subscriptions(frame: Frame) -> Element {
                         display:flex;flex-direction:column;gap:12px",
                 div {
                     style: "flex:none;display:flex;flex-direction:column;gap:10px;padding:16px;\
-                            background-color:var(--color-surface);border-radius:8px;\
+                            background-color:var(--color-surface);border-radius:12px;\
                             box-shadow:var(--shadow-sm)",
                     span { style: "font:700 16px/1 var(--font-heading)", "Добавить подписку" }
                     ImportForm { frame: frame.clone(), placeholder: "https://…", wide: true }
@@ -7809,12 +8122,12 @@ fn SubscriptionCard(row: crate::engine::SubscriptionRow) -> Element {
             // (right-aligned, `margin-left:auto`) rather than squeezing the
             // status into a column of three-word lines.
             style: "flex:none;display:flex;flex-wrap:wrap;align-items:flex-start;gap:13px;padding:16px;\
-                    background-color:var(--color-surface);border-radius:8px;\
+                    background-color:var(--color-surface);border-radius:12px;\
                     box-shadow:var(--shadow-sm)",
             onmouseleave: move |_| armed.set(false),
             div {
                 style: "width:36px;height:36px;flex:none;display:grid;place-items:center;\
-                        border-radius:8px;background-color:rgba(238,130,196,.10)",
+                        border-radius:12px;background-color:rgba(238,130,196,.10)",
                 crate::icons::Rss { size: 18, color: ACCENT }
             }
             div { style: "flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:4px",
@@ -8111,6 +8424,7 @@ fn date(unix: i64) -> Option<String> {
 fn Achievements(items: std::sync::Arc<Vec<crate::achievements::Item>>) -> Element {
     let opened = items.iter().filter(|a| a.got.is_some()).count();
     let total = items.len();
+    let mut tab = use_signal(|| 0usize);
     rsx! {
         div {
             style: "flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;\
@@ -8122,8 +8436,12 @@ fn Achievements(items: std::sync::Arc<Vec<crate::achievements::Item>>) -> Elemen
                 }
             }
             div { style: "{SCROLL_COLUMN}",
+                div {style:"padding-bottom:10px", Options {labels:vec!["Все","Полученные","Не полученные"], selected:tab(),choose:move |i| tab.set(i)} }
+                if (tab()==1 && opened==0) || (tab()==2 && opened==total) {
+                    div {class:"empty-hint", if opened==0 {"Пока нет полученных ачивок"} else {"Все ачивки получены!"}}
+                }
                 div { class: "ach-grid",
-                    for item in items.iter() {
+                    for item in items.iter().filter(|a|tab()==0 || (tab()==1)==a.got.is_some()) {
                         AchievementCard { key: "{item.id}", item: item.clone() }
                     }
                 }
@@ -8172,6 +8490,7 @@ fn Settings(frame: Frame) -> Element {
         let controller = controller.clone();
         move || controller.send(Command::ReadStartup)
     });
+    let prefs = LOOK();
     let startup = frame.startup.clone();
     let (on, minimized) = (startup.on, startup.minimized);
     const NOTE: &str = "padding:2px 0 4px 29px;font-size:12.5px;line-height:1.45;color:#cbbaf4";
@@ -8189,9 +8508,17 @@ fn Settings(frame: Frame) -> Element {
                         display:flex;flex-direction:column;gap:12px",
                 div {
                     style: "flex:none;display:flex;flex-direction:column;gap:4px;padding:16px;\
-                            background-color:var(--color-surface);border-radius:8px;\
+                            background-color:var(--color-surface);border-radius:12px;\
                             box-shadow:var(--shadow-sm)",
-                    span { style: "font:700 16px/1 var(--font-heading);padding:0 0 8px", "Запуск" }
+                    div {class:"section-title",crate::icons::Gear {size:18,color:ACCENT} "Основные"}
+                    div {class:"setting-line","Оформление"
+                        Options {labels:vec!["Роза","Сирень","Мята"],selected:prefs.palette,choose:move |i|save_look(Appearance{palette:i,..LOOK()})}
+                    }
+                    div {class:"setting-line",title:"Относительно автоматического масштаба. Зависит от размера окна.","Масштаб"
+                        Options {labels:vec!["Авто","90%","110%","120%"],selected:prefs.scale,choose:move |i|save_look(Appearance{scale:i,..LOOK()})}
+                    }
+                    CheckRow {title:"Компактный режим",checked:prefs.compact,enabled:true,
+                        onclick:move |_|save_look(Appearance{compact:!prefs.compact,..LOOK()})}
                     CheckRow {
                         checked: on,
                         enabled: true,
@@ -8209,7 +8536,7 @@ fn Settings(frame: Frame) -> Element {
                     CheckRow {
                         checked: on && minimized,
                         enabled: on,
-                        title: "В трее",
+                        title: "Запускать свёрнутым в трей",
                         onclick: {
                             let controller = controller.clone();
                             move |_| controller.send(Command::Startup { on: true, minimized: !minimized })
@@ -8267,7 +8594,15 @@ fn Settings(frame: Frame) -> Element {
                 }
                 if cfg!(windows) {
                     div {
-                        style: "flex:none;display:flex;flex-direction:column;gap:4px;padding:16px;background-color:var(--color-surface);border-radius:8px;box-shadow:var(--shadow-sm)",
+                        style: "flex:none;display:flex;flex-direction:column;gap:4px;padding:16px;background-color:var(--color-surface);border-radius:12px;box-shadow:var(--shadow-sm)",
+                        div { class:"section-title", crate::icons::Shield {size:18,color:ACCENT} "Безопасность"
+                            span {class:"protection-state",
+                                if frame.blocked {"Интернет заблокирован"}
+                                else if !frame.kill_switch {"Выключено"}
+                                else if frame.protection_error.is_some() {"Ошибка защиты"}
+                                else {"В ожидании обрыва"}
+                            }
+                        }
                         CheckRow {
                             checked: frame.kill_switch,
                             enabled: true,
@@ -8283,8 +8618,7 @@ fn Settings(frame: Frame) -> Element {
                         }
                         if let Some(problem) = frame.protection_error.clone() {
                             span { style: "{NOTE};color:#f2a7ad", "Защита не работает. {problem}" }
-                        } else if frame.blocked {
-                            span { style: "{NOTE};color:#f2a7ad", "Интернет заблокирован" }
+
                         }
                     }
                 }
@@ -8307,8 +8641,8 @@ fn AboutCard() -> Element {
     const VERSION: &str = env!("CARGO_PKG_VERSION");
     rsx! {
         div {
-            style: "flex:none;display:flex;flex-direction:column;gap:4px;padding:16px;                    background-color:var(--color-surface);border-radius:8px;                    box-shadow:var(--shadow-sm)",
-            span { style: "font:700 16px/1 var(--font-heading);padding:0 0 8px", "О программе" }
+            style: "flex:none;display:flex;flex-direction:column;gap:4px;padding:16px;                    background-color:var(--color-surface);border-radius:12px;                    box-shadow:var(--shadow-sm)",
+            div {class:"section-title",crate::icons::Info {size:18,color:ACCENT} "О программе"}
             span { style: "font-size:14.5px", "Bliss {VERSION}" }
             span {
                 style: "font-size:12.5px;line-height:1.45;color:var(--color-neutral-600)",
@@ -8363,9 +8697,9 @@ fn UpdateCard(update: crate::engine::UpdateView, engine_busy: bool) -> Element {
     rsx! {
         div {
             style: "flex:none;display:flex;flex-direction:column;gap:4px;padding:16px;\
-                    background-color:var(--color-surface);border-radius:8px;\
+                    background-color:var(--color-surface);border-radius:12px;\
                     box-shadow:var(--shadow-sm)",
-            span { style: "font:700 16px/1 var(--font-heading);padding:0 0 8px", "Обновления" }
+            div {class:"section-title",crate::icons::Refresh {size:18,color:ACCENT} "Обновления"}
             if let Some(offer) = update.offer.as_ref().filter(|o| !o.notes.is_empty()) {
                 span {
                     style: "font-size:12.5px;line-height:1.45;color:#cbbaf4;white-space:pre-wrap;\
@@ -8463,9 +8797,9 @@ fn GeoCard(geo: GeoView) -> Element {
     rsx! {
         div {
             style: "flex:none;display:flex;flex-direction:column;gap:4px;padding:16px;\
-                    background-color:var(--color-surface);border-radius:8px;\
+                    background-color:var(--color-surface);border-radius:12px;\
                     box-shadow:var(--shadow-sm)",
-            span { style: "font:700 16px/1 var(--font-heading);padding:0 0 8px", "Гео-файлы" }
+            div {class:"section-title",crate::icons::Globe {size:18,color:ACCENT} "Геоданные"}
             for source in crate::rule_sets::SOURCES.iter() {
                 {
                     let on = source.key == geo.source;
@@ -8574,11 +8908,8 @@ fn CheckRow(
             style: "display:flex;align-items:flex-start;gap:11px;margin:0 -10px;padding:9px 10px;\
                     border-radius:4px",
             onclick: move |e| if enabled { onclick.call(e) },
-            div { class: "check-box",
-                if checked {
-                    // The window's ground colour, on the accent the box fills with.
-                    crate::icons::Check { size: 13, color: "#140f1d" }
-                }
+            div { class: if checked {"rule-switch on"}else{"rule-switch"},
+                div { class:"rule-knob" }
             }
             div { style: "display:flex;flex-direction:column;gap:3px;min-width:0",
                 span { style: "font-size:14.5px", "{title}" }

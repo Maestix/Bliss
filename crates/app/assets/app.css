@@ -177,7 +177,7 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
 }
 .ach {
   display: flex; align-items: center; gap: 14px; padding: 14px 16px 14px 12px;
-  background-color: var(--color-surface); border-radius: 8px; box-shadow: var(--shadow-sm);
+  background-color: var(--color-surface); border-radius: 12px; box-shadow: var(--shadow-sm);
 }
 .ach-pic {
   width: 84px; height: 84px; flex: none;
@@ -273,7 +273,7 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
 }
 .chart-tip {
   padding: 4px 9px; border-radius: 6px; font-size: 12.5px; white-space: nowrap;
-  font-variant-numeric: tabular-nums; color: var(--color-text); background-color: #2a2036;
+  font-variant-numeric: tabular-nums; color: var(--color-text); background-color: var(--raised-bg);
   box-shadow: 0 0 0 1px rgba(238, 130, 196, .30), 0 6px 18px rgba(0, 0, 0, .40);
   transform: translate(var(--tip-x, 0px), var(--tip-y, 0px));
 }
@@ -376,7 +376,7 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
   max-width: min(680px, calc(100vw - 80px));
   padding: 10px 16px; border-radius: 8px;
   font-size: 14px; line-height: 1.45; color: var(--color-text);
-  background-color: #2a2036;
+  background-color: var(--raised-bg);
   box-shadow: 0 0 0 1px rgba(238, 130, 196, .30), 0 10px 30px rgba(0, 0, 0, .45);
   transform: translateX(-50%);
   animation: bliss-toast .2s ease-out;
@@ -397,7 +397,7 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
 .menu-veil { position: fixed; inset: 0; z-index: 30; }
 .menu {
   position: fixed; z-index: 31; width: 250px; padding: 6px;
-  border-radius: 8px; background-color: #251c31;
+  border-radius: 8px; background-color: var(--raised-bg);
   box-shadow: 0 0 0 1px #3f374d, 0 14px 34px rgba(0, 0, 0, .55);
   animation: bliss-pop .12s ease-out;
 }
@@ -553,7 +553,7 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
    only (rule 1 in AGENTS.md). */
 .rule-switch {
   position: relative; flex: none;
-  width: 30px; height: 18px; border-radius: 9px;
+  width: 40px; height: 23px; border-radius: 13px;
   cursor: pointer;
   background-color: rgba(239, 232, 245, .04);
   box-shadow: inset 0 0 0 1px rgba(239, 232, 245, .12);
@@ -568,13 +568,13 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
 .rule-switch.on:hover { background-color: rgba(238, 130, 196, .16); }
 .rule-knob {
   position: absolute; top: 3px; left: 3px;
-  width: 12px; height: 12px; border-radius: 50%;
+  width: 17px; height: 17px; border-radius: 50%;
   background-color: rgba(239, 232, 245, .24);
   transition: transform .18s ease, background-color .18s ease;
 }
 .rule-switch.on .rule-knob {
-  transform: translateX(12px);
-  background-color: rgba(238, 130, 196, .62);
+  transform: translateX(17px);
+  background-color: var(--color-accent);
 }
 .rule-body, .rule-action { transition: opacity .16s ease; }
 .rule-row.off .rule-body, .rule-row.off .rule-action { opacity: .42; }
@@ -626,13 +626,13 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
 /* Text boxes keep their ground and hairline here rather than inline, so the
    focus rule can change the hairline: inline, it outranked `.field:focus`, and
    a focused box looked like every other. */
-.field { background-color: #120c1a; box-shadow: inset 0 0 0 1px rgba(239, 232, 245, .10); }
+.field { background-color: var(--field-bg); box-shadow: inset 0 0 0 1px rgba(239, 232, 245, .10); }
 .field.bare, .field.bare:focus { background-color: transparent; box-shadow: none; }
 /* The search over the connections table: the frame belongs to the wrapper, so
    the icon sits inside it and the whole box lights up on focus. */
 .search {
   display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px; border-radius: 4px;
-  background-color: #120c1a; box-shadow: inset 0 0 0 1px rgba(239, 232, 245, .10);
+  background-color: var(--field-bg); box-shadow: inset 0 0 0 1px rgba(239, 232, 245, .10);
 }
 .search:focus-within { box-shadow: inset 0 0 0 1px rgba(238, 130, 196, .45); }
 
@@ -643,7 +643,7 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
 .dropdown {
   position: absolute; top: calc(100% + 6px); left: 0; z-index: 31;
   width: 290px; max-height: 340px; overflow-y: scroll; overflow-x: hidden; padding: 6px;
-  border-radius: 8px; background-color: #251c31;
+  border-radius: 8px; background-color: var(--raised-bg);
   box-shadow: 0 0 0 1px #3f374d, 0 14px 34px rgba(0, 0, 0, .55);
   animation: bliss-pop .12s ease-out;
 }
@@ -715,14 +715,6 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
 .check-row { transition: background-color .14s ease; }
 .check-row:not(.disabled):hover { background-color: rgba(239, 232, 245, .05); }
 .check-row.disabled { opacity: .45; }
-.check-box {
-  width: 18px; height: 18px; flex: none; margin-top: 1px;
-  display: grid; place-items: center; border-radius: 4px;
-  box-shadow: inset 0 0 0 1.5px rgba(239, 232, 245, .28);
-  transition: background-color .14s ease, box-shadow .14s ease;
-}
-.check-row.on .check-box { background-color: var(--color-accent); box-shadow: none; }
-
 /* The rule sets' sources: one is chosen, as in a radio group. */
 .geo-source { cursor: pointer; transition: background-color .14s ease; }
 .geo-source:not(.on):not(.disabled):hover { background-color: rgba(239, 232, 245, .05); }
@@ -740,3 +732,132 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
    on a starred server or a hovered row. */
 .srv-star { opacity: .4; transition: opacity .14s ease; }
 .srv-star.on, .srv:hover .srv-star { opacity: 1; }
+
+
+/* Set the palette above the shell so dialogs and floating menus inherit it.
+   Semantic route colours are independent of the selected palette. */
+:root {
+  --field-bg: #120c1a;
+  --raised-bg: #251c31;
+  --glow: rgba(238,130,196,.16);
+  --ring-glow: rgba(238,130,196,.34);
+  --color-neutral-500: #b6a9c8;
+  --color-neutral-600: #a396b5;
+  --color-neutral-700: #9184a3;
+}
+:root:has(.shell.lilac) {
+  --color-bg: #141125;
+  --color-surface: #25203c;
+  --field-bg: #19152b;
+  --raised-bg: #322b4d;
+  --color-accent: #c7a9ff;
+  --color-accent-300: #d4bffe;
+  --glow: rgba(170,132,255,.19);
+  --ring-glow: rgba(182,145,252,.35);
+}
+:root:has(.shell.mint) {
+  --color-bg: #10191e;
+  --color-surface: #1e2e34;
+  --field-bg: #142228;
+  --raised-bg: #283f46;
+  --color-text: #edf8f6;
+  --color-neutral-200: #e0f1ed;
+  --color-neutral-300: #cce1df;
+  --color-neutral-400: #bfd3d1;
+  --color-neutral-500: #adc5c4;
+  --color-neutral-600: #99b4b2;
+  --color-neutral-700: #869f9f;
+  --color-accent: #83e1cd;
+  --color-accent-300: #a0ebdc;
+  --glow: rgba(92,220,190,.16);
+  --ring-glow: rgba(92,220,190,.32);
+}
+/* The cat JPEG was matted on the rose surface. Blend away the rectangle. */
+.shell:is(.mint,.lilac) .rail-cat {
+  background-color:var(--color-surface);
+  background-blend-mode:lighten;
+}
+.shell:is(.mint,.lilac) .status-card { background-blend-mode:normal,luminosity; }
+.shell .field::placeholder {color:var(--color-neutral-700);}
+.shell .field:not(.bare):focus,.shell .search:focus-within {
+  box-shadow:inset 0 0 0 1px var(--color-accent);
+}
+.shell .act:not(.disabled) {box-shadow:inset 0 0 0 1px var(--ring-glow)!important;}
+.shell .rule-switch.on,.shell .tun-switch.on {
+  background-color:var(--glow);box-shadow:inset 0 0 0 1px var(--ring-glow);
+}
+.shell .tun-switch.on:not(.waiting) .tun-knob {background-color:var(--glow);}
+.shell .chart-dot {background-color:var(--color-accent);}
+.shell .nav-item.active, .shell .srv.current, .shell .tab.active, button.pick.chosen {
+  color:var(--color-accent); background-color:var(--glow);
+  box-shadow:inset 2px 0 var(--color-accent),0 0 14px var(--glow);
+}
+.tool-line,.setting-line,.section-title,.options,.process-head,.process-cell {
+  display:flex;align-items:center;gap:8px;min-width:0;
+}
+.tool-line,.setting-line {flex:none; flex-wrap:wrap;}
+.setting-line {justify-content:space-between;font-size:14px;padding:5px 0;}
+.section-title {font:700 16px/1.3 var(--font-heading);padding-bottom:8px;}
+.protection-state {margin-left:auto;color:var(--color-accent);font:500 13px var(--font-body, sans-serif);}
+.options {gap:3px;flex-wrap:wrap;}
+button.pick,select.pick,.warning-fold,.process-head {
+  font:inherit;font-size:13px;border:0;cursor:pointer;color:var(--color-neutral-300);
+  background:rgba(239,232,245,.055);border-radius:8px;min-height:32px;padding:6px 10px;
+}
+select.pick option {background:var(--raised-bg);color:#eee;}
+button.pick:hover,select.pick:hover,.process-head:hover,.warning-fold:hover {background:var(--glow);}
+.shell .act {min-height:32px;border-radius:8px!important;}
+.shell .icon-btn {width:32px;height:32px;border-radius:7px;}
+.shell .icon-btn svg {width:17px;height:17px;}
+.shell .srv-tools,.shell .srv-star,.shell .rule-tools {opacity:.82;}
+.shell .srv:hover .srv-tools,.shell .srv-star.on,.shell .rule-row:hover .rule-tools {opacity:1;}
+.server-id {display:flex;flex-direction:column;gap:4px;min-width:0;font-size:14px;}
+.server-id>* {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.server-id small {font:12px/1.25 Consolas,monospace;color:var(--color-neutral-500);}
+.empty-hint {padding:18px 10px;color:var(--color-neutral-500);font-size:14px;}
+.warning-fold {text-align:left;color:#ebcb97;background:transparent;padding:0;min-height:20px;}
+.rule-handle {font:20px/1 sans-serif;color:var(--color-neutral-500);cursor:grab;user-select:none;}
+.rule-row {flex:none;}
+.rule-row.matched {background:var(--glow);box-shadow:inset 3px 0 var(--color-accent);}
+.drag-rules,.drag-rules * {cursor:grabbing!important;user-select:none;}
+.drag-rules .rule-row:hover {box-shadow:inset 0 0 0 2px var(--color-accent);}
+.rule-row.moving {opacity:.46;}
+.process-head {width:100%;margin:3px 0;font-weight:700;}
+.app-icon {flex:none;display:inline-grid;place-items:center;width:18px;height:18px;background-size:contain;}
+.app-icon.initial {background:var(--glow);border-radius:5px;font-size:11px;color:var(--color-accent);}
+.compact .srv,.compact .row,.compact .rule-row,.compact .check-row {padding-block:4px!important;}
+.compact .server-id {gap:1px;}
+.compact .ach {padding:8px;gap:8px;}
+.compact .ach-pic {width:60px;height:60px;}
+.compact .rail-cat {flex-basis:106px;}
+.compact .nav-item {padding-block:6px!important;}
+.compact .screen>div {gap:7px!important;padding-block:12px!important;}
+.compact .screen [style*="padding: 16px"] {padding:10px!important;}
+.rail-cat {cursor:pointer;position:relative;transform-origin:bottom center;animation:cat-rest 5s ease-in-out infinite;}
+.rail-cat:active {scale:.94;}
+@keyframes cat-rest {50% {transform:translateY(-3px) scaleY(1.025);}}
+.pet,.sparkles,.sparkles i {position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;}
+.pet {color:#ff9cdb;font-size:26px;animation:pet-hop .8s ease-out both;}
+.pet.jackpot {animation:cat-party 1.6s ease-out both;}
+.jackpot>span {font-size:42px;filter:drop-shadow(0 0 12px #ff75bb);}
+.jackpot>b {position:absolute;top:12%;font-size:17px;text-shadow:0 2px 6px #120c1a;}
+.sparkles i b {display:block;color:#ffdf9d;font:21px/1 sans-serif;animation:star-flight 1.15s ease-out both;}
+.sparkles i:nth-child(even) b {color:#ff91e0;animation-delay:.09s;font-size:14px;}
+.sparkles i:nth-child(3n) b {color:#c7a9ff;animation-delay:.16s;}
+@keyframes pet-hop {from {transform:translateY(20px) scale(.4);} 35% {opacity:1;} to {transform:translateY(-50px) scale(1.25);opacity:0;}}
+@keyframes cat-party {0% {opacity:0;transform:scale(.3);} 24% {opacity:1;transform:scale(1.15);} 75% {opacity:1;} 100% {opacity:0;transform:translateY(-22px);}}
+@keyframes star-flight {0% {opacity:0;transform:translateY(-8px) scale(.2);} 27% {opacity:1;} 100% {opacity:0;transform:translateY(-89px) rotate(140deg) scale(1.35);}}
+@media(prefers-reduced-motion:reduce) {
+  .rail-cat,.pet,.sparkles i b {animation:none;}
+  .pet,.sparkles {display:none;}
+}
+
+.table-controls {flex:none;display:flex;align-items:center;gap:8px;}
+.table-controls .sort,.table-controls .pick {white-space:nowrap;flex:none;font-size:13px;}
+.table-controls .filter {max-width:180px;overflow:hidden;}
+@media(max-width:920px) {
+  .table-controls .filter {max-width:136px;}
+  .table-controls .pick {padding-inline:6px;}
+  .table-controls .search {min-width:85px!important;}
+}
+.section-title svg {color:var(--color-accent);}

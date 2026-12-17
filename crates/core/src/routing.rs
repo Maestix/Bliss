@@ -21,6 +21,8 @@ use crate::tracker::Route;
 /// What to do with one connection, and what decided it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decision {
+    /// Original profile position, including disabled rules.
+    pub index: Option<usize>,
     pub route: Route,
     /// The rule's name, or `по умолчанию` when nothing matched.
     pub rule: String,
@@ -194,6 +196,7 @@ fn masked_v6(bits: u128, prefix: u8) -> u128 {
 
 /// One rule, compiled.
 struct Compiled {
+    index: usize,
     name: String,
     route: Route,
     domains: Vec<Pattern>,
@@ -383,6 +386,7 @@ impl Router {
             }
 
             let mut compiled = Compiled {
+                index,
                 name,
                 route: rule.action.into(),
                 domains: rule.domain.iter().map(|d| Pattern::parse(d)).collect(),
@@ -529,12 +533,14 @@ impl Router {
         for rule in &self.rules {
             if rule.matches(&host, ip, port, process, udp) {
                 return Decision {
+                    index: Some(rule.index),
                     route: rule.route,
                     rule: rule.name.clone(),
                 };
             }
         }
         Decision {
+            index: None,
             route: self.fallback,
             rule: "по умолчанию".to_owned(),
         }

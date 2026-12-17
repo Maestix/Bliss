@@ -59,8 +59,8 @@ android {
         applicationId = "app.bliss"
         minSdk = 29
         targetSdk = 36
-        versionCode = 46
-        versionName = "0.5.30"
+        versionCode = 47
+        versionName = "0.5.31"
         ndk { abiFilters += "arm64-v8a" }
     }
 

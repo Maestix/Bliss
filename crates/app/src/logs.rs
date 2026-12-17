@@ -101,6 +101,12 @@ pub fn revision() -> u64 {
     REVISION.load(Ordering::Relaxed)
 }
 
+/// Clear the live view only. The diagnostic file has its own retention.
+pub fn clear() {
+    buffer().lock().expect("log buffer").clear();
+    REVISION.fetch_add(1, Ordering::Relaxed);
+}
+
 fn push(line: Line) {
     let mut buffer = buffer().lock().expect("log buffer");
     if buffer.len() == CAPACITY {

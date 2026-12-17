@@ -235,6 +235,14 @@ mod imp {
         )
     }
 
+    static IMAGE_PATHS: std::sync::LazyLock<std::sync::Mutex<HashMap<String, String>>> =
+        std::sync::LazyLock::new(Default::default);
+
+    /// Executable paths observed by the OS lookup, for local icon extraction.
+    pub fn image_path(name: &str) -> Option<String> {
+        IMAGE_PATHS.lock().ok()?.get(name).cloned()
+    }
+
     pub(super) fn image_name(pid: u32) -> Option<String> {
         // LIMITED_INFORMATION is the least we can ask for and still get a
         // path, and works against processes at a higher integrity level. But
@@ -265,6 +273,18 @@ mod imp {
         let path = String::from_utf16_lossy(&buf[..len as usize]);
         // The file name is what a rule matches on and what the UI shows; the
         // full path is noise in a table.
+        if let Some(name) = std::path::Path::new(&path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            && let Ok(mut paths) = IMAGE_PATHS.lock()
+        {
+            if paths.len() >= 512 {
+                paths.clear();
+            }
+            if paths.get(name) != Some(&path) {
+                paths.insert(name.to_owned(), path.clone());
+            }
+        }
         path.rsplit(['\\', '/']).next().map(str::to_owned)
     }
 }
@@ -869,6 +889,8 @@ mod imp {
     }
 }
 
+#[cfg(windows)]
+pub use imp::image_path;
 pub use imp::{name_for_connection, name_for_datagram_port, name_for_port, process_of};
 
 #[cfg(all(test, target_os = "linux"))]

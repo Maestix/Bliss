@@ -1106,7 +1106,7 @@ now reads back empty** (`dioxus-interpreter-js` 0.7.10, `setAttributeInner`, cas
      shorthand, and the `border-*-width|style|color` longhands (`ui.rs` uses
      `border-*-color:var(--color-divider)` on purpose).
 
-   Inline radii are therefore literals. 4px, 8px and 14px mirror `--radius-sm`,
+   Inline radii are therefore literals. 4px, 12px and 14px mirror `--radius-sm`,
    `--radius-md` and `--radius-lg`; 11px, 3px, `1px 1px 0 0` and 50% have no
    token. `radius_literals_match_the_design_tokens` asserts `theme.css` still
    declares those three values, and scans all of `ui.rs` except `//` comment
@@ -1599,21 +1599,19 @@ now reads back empty** (`dioxus-interpreter-js` 0.7.10, `setAttributeInner`, cas
     so the first card starts at one height with or without a button beside
     the heading; a screen's scrolling column is `SCROLL_COLUMN`, reaching into
     the right padding by its scrollbar so its cards end where the others do.
-    A checkbox row reaches 10px into its card's padding for its hover ground
+    A switch row reaches 10px into its card's padding for its hover ground
     (`CheckRow`), so the card's text starts at the card's edge. The user found
     14, 15, 18 and 20px cards side by side, settings cards 9px narrower than
     the rest, and the rail 20px from everything.
-29. **The server list's columns are dragged** (`ServerColumns`): grips in
-    the header between the name and the address, and between the address
-    and the protocol; a double click puts one back. The header measures the
-    list (`onresize`) and the columns are pixels from then on, the address
-    taking what is left, so a row always fits
-    (`dragged_server_columns_still_fit_the_list`). Text is cut in code to the
-    measured width at 0.6em a letter (`letters_in`), the whole of it in the
-    tooltip. Seen in the window on 28 October: a long VPN name shown whole
-    once dragged wide, a drag far past a limit with no dead stretch on the
-    way back, the reset. Widths last until bliss closes, as the log's height
-    does.
+29. **The server name and address share one track.** The protocol grip
+    adjusts its width, double click resets it. The remaining space belongs to
+    the two-line cell (`server_columns`, `dragged_server_columns_still_fit_the_list`).
+    Group order is the default. Filters and global sorting use original
+    indices. Availability and «Выбрать лучший» require a page through the
+    tunnel. The latter runs one sweep and cancels the selection on manual
+    selection or disconnect, or if the server list changed.
+    Desktop colours, compact layout and relative zoom live in
+    `appearance.json` in the work directory. The tray keeps automatic zoom.
 30. **One thing is said in one place.** The program's name and mark head the
     rail (`.rail-brand`, the mark inlined like the pictures), and the
     engine's version is in the rail's card alone — the title bar said both,
@@ -1632,7 +1630,7 @@ now reads back empty** (`dioxus-interpreter-js` 0.7.10, `setAttributeInner`, cas
     card has the current rates where the fingerprint was. The listening
     ports sit in the card's lower corner, absolutely, so the name's line
     has the width. **The server list is a screen of its own** (`Servers`,
-    `ServerList`), with nothing over it: it was a tab under the status cards,
+    `ServerList`), with its own toolbar: it was a tab under the status cards,
     which took a third of the window from a list of dozens, and the rail's
     «Серверы» was a shortcut to that tab. The connection screen's tabs are
     «Трафик» and «Действия».
@@ -1663,8 +1661,7 @@ now reads back empty** (`dioxus-interpreter-js` 0.7.10, `setAttributeInner`, cas
     it holds a zero-width space so the row can align by its baseline, and
     every part is a line tall, or the hidden line shows. The same pass
     shortened the proxy choices to «Установить» and «Очистить» (each sits
-    under «Системный прокси»), gave the server list's name 1.6 to the
-    address's 1, let a subscription's buttons drop under its words below
+    under «Системный прокси»), let a subscription's buttons drop under its words below
     300px, and widened the import row to 760px so «Вручную» stays on it.
 
 34. **A row has one framed button; other ways are quiet.** The user found
@@ -2571,7 +2568,7 @@ Wayland and again under X11 (`GDK_BACKEND=x11`):
 - the screens and the rail's highlight; the settings' Linux words; the
   starting rules added to the profile, with the warnings a work dir without
   geo files gives; the live log; maximized, the page grows (rule 16);
-- the two checkboxes write the autostart entry and the menu's, with the
+- the two switches write the autostart entry and the menu's, with the
   96 px mark, quoted path and `StartupWMClass`;
 - a second copy leaves in 65 ms, and the first logs the ask
   ("window: another copy asked for it"). It does not come back from
