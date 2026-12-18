@@ -1,6 +1,11 @@
 package app.bliss
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -48,7 +53,7 @@ fun Home(frame: Frame, heart: () -> Unit, openServer: () -> Unit, openTraffic: (
     Box(Modifier.fillMaxSize()) {
         // The sky: the desktop's night scene, full width, faded into the
         // ground at both ends so it has no edge (docs/android-design.md).
-        Image(
+        if (C.palette == Palette.Bliss) Image(
             painterResource(R.drawable.scene), contentDescription = null,
             contentScale = ContentScale.Crop, alignment = BiasAlignment71,
             modifier = Modifier.fillMaxWidth().height(520.dp).offset(y = 70.dp).drawWithContent {
@@ -60,7 +65,7 @@ fun Home(frame: Frame, heart: () -> Unit, openServer: () -> Unit, openTraffic: (
         )
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 14.dp)) {
             Row(Modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(R.drawable.mark), null, Modifier.size(30.dp))
+                CatMark(frame.state)
                 Spacer(Modifier.size(10.dp))
                 Text("Bliss", style = T.body.copy(fontWeight = FontWeight.Bold, fontSize = 22.sp))
                 Spacer(Modifier.weight(1f))
@@ -71,6 +76,21 @@ fun Home(frame: Frame, heart: () -> Unit, openServer: () -> Unit, openTraffic: (
                 }
             }
             TrafficCard(frame, openTraffic)
+            val protection = currentProtection(frame.state)
+            val context = androidx.compose.ui.platform.LocalContext.current
+            Row(Modifier.align(Alignment.CenterHorizontally).clip(S.pill)
+                .clickable { openVpnSettings(context) }.heightIn(min = 44.dp).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                val tint = if (protection == TunnelService.Protection.Lockdown) C.Good else C.N400
+                Ico(Icons.Shield, tint, 16.dp)
+                Spacer(Modifier.size(6.dp))
+                Text(when (protection) {
+                    TunnelService.Protection.Lockdown -> "Kill Switch включён"
+                    TunnelService.Protection.AlwaysOn -> "Постоянный VPN без блокировки"
+                    TunnelService.Protection.Off -> "Kill Switch выключен"
+                    null -> "Проверить Kill Switch"
+                }, style = T.small.copy(color = tint))
+            }
             Spacer(Modifier.weight(1f))
 
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -222,5 +242,21 @@ private fun Uptime(since: Long?) {
                 Text(ch.toString(), style = T.body.copy(fontSize = 14.sp, color = C.N400))
             }
         }
+    }
+}
+
+@Composable
+private fun CatMark(state: String) {
+    val motion = rememberInfiniteTransition(label = "cat")
+    val breath by motion.animateFloat(0f, 1f, infiniteRepeatable(
+        tween(if (state == "busy") 460 else 1800), RepeatMode.Reverse,
+    ), label = "breath")
+    Box(contentAlignment = Alignment.TopEnd) {
+        Image(painterResource(R.drawable.cat), null, Modifier.size(42.dp).graphicsLayer {
+            scaleX = 0.94f + breath * 0.06f
+            scaleY = scaleX
+            translationY = -breath * 2.dp.toPx()
+        }.clip(androidx.compose.foundation.shape.CircleShape))
+        if (state == "on") Text("✦", style = T.body.copy(color = C.Accent))
     }
 }

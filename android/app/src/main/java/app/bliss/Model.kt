@@ -33,6 +33,7 @@ data class Frame(
     val numbers: Numbers = Numbers(),
     val history: List<Long> = emptyList(),
     val table: List<ConnRow>? = null,
+    val usage: List<AppTraffic>? = null,
     val log: List<String>? = null,
     val toast: Toast? = null,
     val engine: String = "",
@@ -196,6 +197,12 @@ fun applyPatch(prev: Frame, o: JSONObject): Frame {
                     n.optInt("active"), n.optLong("opened"), n.int("latency")))
             }
             "history" -> f.copy(history = o.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getLong(it) } } ?: emptyList())
+            "usage" -> f.copy(usage = o.optJSONObject(key)?.let { byPackage ->
+                byPackage.keys().asSequence().map { pkg ->
+                    val totals = byPackage.getJSONArray(pkg)
+                    AppTraffic(pkg.ifBlank { null }, totals.getLong(1), totals.getLong(0), 0)
+                }.sortedByDescending { it.total }.toList()
+            })
             "table" -> f.copy(table = if (o.isNull(key)) null else o.optJSONArray(key).map {
                 ConnRow(it.getString("target"), it.getString("route"), it.getString("rule"), it.optLong("up"), it.optLong("down"),
                     it.optBoolean("closed"), it.str("app"))

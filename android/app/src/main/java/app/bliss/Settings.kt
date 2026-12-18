@@ -1,6 +1,10 @@
 package app.bliss
 
 import android.content.Intent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.LaunchedEffect
 import android.provider.Settings as AndroidSettings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -47,24 +51,33 @@ fun Settings(frame: Frame, c: Commands, openTraffic: () -> Unit, openNetwork: (S
     ) {
         Text("Настройки", style = T.title, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp))
 
+        Section("Оформление") {
+            for (pair in Palette.entries.chunked(2)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    for (p in pair) {
+                        val active = C.palette == p
+                        Row(
+                            Modifier.weight(1f).padding(horizontal = 3.dp).clip(S.tile).background(p.card)
+                                .border(1.dp, if (active) p.accent else C.Hair, S.tile)
+                                .clickable { C.select(context, p) }.heightIn(min = 48.dp).padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(if (active) "✓ " else "● ", style = T.body.copy(color = p.accent))
+                            Text(p.label, style = T.body)
+                        }
+                    }
+                }
+            }
+        }
         NetworksCard(frame, openNetwork)
         UpdateCard(frame.update, c)
         EngineCard(frame.engine, frame.engineUpdate, c)
         GeoCard(frame.geo, c)
         Section("Kill Switch") {
-            var protection by remember { mutableStateOf<TunnelService.Protection?>(null) }
-            val binder by TunnelService.binding.collectAsState()
-            androidx.lifecycle.compose.LifecycleResumeEffect(binder, frame.state) {
-                protection = TunnelService.protection()
-                onPauseOrDispose { protection = null }
-            }
+            val protection = currentProtection(frame.state)
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable {
-                    try {
-                        context.startActivity(Intent(AndroidSettings.ACTION_VPN_SETTINGS))
-                    } catch (_: android.content.ActivityNotFoundException) {
-                        context.startActivity(Intent(AndroidSettings.ACTION_SETTINGS))
-                    }
+                    openVpnSettings(context)
                 },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -107,8 +120,22 @@ fun Settings(frame: Frame, c: Commands, openTraffic: () -> Unit, openNetwork: (S
                 Text("Автор: Maestix · GPL-3.0", style = T.tiny.copy(fontSize = 12.5.sp))
             }
             // Touched, it counts: «Тише, спит» in the achievements.
+            var taps by remember { mutableStateOf(0) }
+            val hop = remember { Animatable(0f) }
+            LaunchedEffect(taps) {
+                if (taps > 0) {
+                    hop.animateTo(1f, tween(95))
+                    hop.animateTo(0f, tween(190))
+                }
+            }
             Image(painterResource(R.drawable.bunny), "Зайчик спит в чашке",
-                Modifier.size(150.dp, 142.dp).clickable(indication = null, interactionSource = null) { c("achieve", "what" to "pet") })
+                Modifier.size(150.dp, 142.dp).graphicsLayer {
+                    translationY = -12.dp.toPx() * hop.value
+                    rotationZ = hop.value * (if (taps % 2 == 0) 6f else -6f)
+                }.clickable(indication = null, interactionSource = null) {
+                    taps++
+                    c("achieve", "what" to "pet")
+                })
         }
     }
 }
@@ -441,5 +468,24 @@ fun NetworkSheet(frame: Frame, id: String, name: String, c: Commands, close: () 
         }
         Text("Если Wi-Fi просит войти на своей странице — после входа.",
             style = T.tiny.copy(fontSize = 12.5.sp), modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp))
+    }
+}
+
+@Composable
+internal fun currentProtection(state: String): TunnelService.Protection? {
+    var protection by remember { mutableStateOf<TunnelService.Protection?>(null) }
+    val binder by TunnelService.binding.collectAsState()
+    androidx.lifecycle.compose.LifecycleResumeEffect(binder, state) {
+        protection = TunnelService.protection()
+        onPauseOrDispose { protection = null }
+    }
+    return protection
+}
+
+internal fun openVpnSettings(context: android.content.Context) {
+    try {
+        context.startActivity(Intent(AndroidSettings.ACTION_VPN_SETTINGS))
+    } catch (_: android.content.ActivityNotFoundException) {
+        context.startActivity(Intent(AndroidSettings.ACTION_SETTINGS))
     }
 }

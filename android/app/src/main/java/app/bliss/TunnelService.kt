@@ -383,6 +383,7 @@ class TunnelService : VpnService() {
 
     private fun onFrame(frame: Frame) {
         if (!frame.connected) return
+        BlissWidget.update(this, frame.state, frame.current?.let { frame.servers.getOrNull(it)?.name })
         if (frame.state != lastState) {
             lastState = frame.state
             monitor?.cancel()
@@ -590,6 +591,7 @@ class TunnelService : VpnService() {
     }
 
     override fun onDestroy() {
+        BlissWidget.update(this, "off", null)
         handler.removeCallbacks(resume)
         for (callback in listOfNotNull(networks, others)) {
             try { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) } catch (_: Exception) { }

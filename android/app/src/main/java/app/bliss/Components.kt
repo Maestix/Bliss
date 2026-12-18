@@ -1,7 +1,13 @@
 package app.bliss
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -29,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -123,20 +128,41 @@ private fun tone(state: String) = when (state) {
     else -> C.N600
 }
 
+// Two asymmetric beats, then a rest. Keep both ends flat across loop boundaries.
+internal fun heartPulse(phase: Float): Float {
+    fun smooth(t: Float) = t * t * (3f - 2f * t)
+    return when {
+        phase <= 0f -> 0f
+        phase < 0.075f -> smooth(phase / 0.075f)
+        phase < 0.17f -> smooth((0.17f - phase) / 0.095f)
+        phase < 0.245f -> 0.65f * smooth((phase - 0.17f) / 0.075f)
+        phase < 0.41f -> 0.65f * smooth((0.41f - phase) / 0.165f)
+        else -> 0f
+    }
+}
+
 @Composable
 fun Ring(state: String, size: Dp, onClick: () -> Unit) {
     val color by animateColorAsState(tone(state), tween(300), label = "ring")
     val haptics = LocalHapticFeedback.current
-    val pulse = rememberInfiniteTransition(label = "pulse")
-    val beat by pulse.animateFloat(
-        1f, if (state == "busy") 1.035f else 1f,
-        infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "beat",
-    )
+    val scope = rememberCoroutineScope()
+    val tap = remember { Animatable(1f) }
+    val connected = state == "on"
+    val busy = state == "busy"
+    val fill by animateFloatAsState(if (connected) 1f else 0f, tween(320), label = "heart fill")
+    val cycle = when (state) {
+        "busy" -> 960
+        "on" -> 1660
+        else -> 3200
+    }
+    val phase = if (state == "failed") null else {
+        val pulse = rememberInfiniteTransition(label = "heart")
+        pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(cycle, easing = LinearEasing)), label = "cycle")
+    }
     val glow = if (state == "off") 0.16f else 0.34f
     Box(
         Modifier
             .size(size)
-            .scale(beat)
             .drawBehind {
                 // The glow is a gradient drawn once, not a blur.
                 drawCircle(
@@ -153,11 +179,37 @@ fun Ring(state: String, size: Dp, onClick: () -> Unit) {
             .clip(CircleShape)
             .clickable(role = Role.Button, onClickLabel = if (state == "on" || state == "busy") "Отключить" else "Подключить") {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                scope.launch {
+                    tap.animateTo(0.83f, tween(75))
+                    tap.animateTo(1f, spring(dampingRatio = 0.43f, stiffness = 360f))
+                }
                 onClick()
             },
         contentAlignment = Alignment.Center,
     ) {
-        Ico(if (state == "on") Icons.HeartFilled else Icons.Heart, color, size = size * 0.35f)
+        val heartSize = size * 0.35f
+        if (connected || busy) {
+            // The echo fades before it reaches the stationary hit ring.
+            Ico(Icons.Heart, color, heartSize, Modifier.graphicsLayer {
+                val t = ((phase?.value ?: 0f) / 0.74f).coerceIn(0f, 1f)
+                scaleX = 1f + 1.8f * t
+                scaleY = scaleX
+                alpha = 0.24f * (1f - t) * (t * 10f).coerceAtMost(1f)
+            })
+        }
+        Box(Modifier.graphicsLayer {
+            val t = phase?.value ?: 0f
+            val swell = when {
+                busy -> 0.19f * heartPulse(t)
+                connected -> 0.14f * heartPulse(t)
+                else -> 0.055f * 4f * t * (1f - t)
+            }
+            scaleX = tap.value * (1f + swell)
+            scaleY = scaleX
+        }) {
+            Ico(Icons.Heart, color, heartSize)
+            Ico(Icons.HeartFilled, color, heartSize, Modifier.graphicsLayer { alpha = fill })
+        }
     }
 }
 

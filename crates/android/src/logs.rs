@@ -26,6 +26,10 @@ pub fn lines() -> Vec<String> {
     RING.lock().expect("log ring").iter().cloned().collect()
 }
 
+pub fn clear() {
+    RING.lock().expect("log ring").clear();
+}
+
 /// Start logging. Called once, from the first call into the library.
 pub fn init() {
     let filter = tracing_subscriber::EnvFilter::new("info,ipstack=error");

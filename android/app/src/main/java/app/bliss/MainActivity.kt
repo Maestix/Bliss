@@ -54,6 +54,7 @@ enum class Tab(val label: String) { Home("Главная"), Servers("Серве�
 
 /** Sheets over the tabs: one at a time. */
 sealed interface Sheet {
+    data class Favorite(val key: String) : Sheet
     data object Server : Sheet
     data class Add(val text: String = "") : Sheet
     data class ServerMenu(val index: Int) : Sheet
@@ -120,11 +121,13 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        C.restore(this)
         client = EngineClient(java.io.File(filesDir, "engine.sock").path, full = true)
         if (!Installer.answered(this, intent)) pending = sheetFor(intent)
         setContent {
             BlissTheme {
                 val frame by client.frames.collectAsStateWithLifecycle()
+                FavoriteShortcuts(this, frame)
                 App(
                     frame = frame,
                     send = client::command,
@@ -145,6 +148,7 @@ class MainActivity : ComponentActivity() {
     private fun sheetFor(intent: Intent?): Sheet? = when (intent?.action) {
         Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { Sheet.Add(it) }
         Intent.ACTION_VIEW -> intent.dataString?.let { Sheet.Add(it) }
+        OPEN_FAVORITE -> intent.getStringExtra("favorite")?.let { Sheet.Favorite(it) }
         OPEN_SERVERS -> Sheet.Server
         else -> null
     }
@@ -214,6 +218,7 @@ fun App(
         }
     }
 
+    val savedTabs = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val heart = {
         if (frame.state == "on" || frame.state == "busy") c("disconnect")
         else if (frame.servers.isEmpty()) sheet = Sheet.Add()
@@ -239,10 +244,14 @@ fun App(
                         when (t) {
                             Tab.Home -> Home(frame, heart = heart, openServer = { sheet = Sheet.Server },
                                 openTraffic = { traffic = true }, c = c, add = { sheet = Sheet.Add() })
-                            Tab.Servers -> Servers(frame, c = c, add = { sheet = Sheet.Add() },
-                                menu = { sheet = Sheet.ServerMenu(it) }, group = { sheet = Sheet.Group(it) })
+                            Tab.Servers -> savedTabs.SaveableStateProvider("servers") {
+                                Servers(frame, c = c, add = { sheet = Sheet.Add() },
+                                    menu = { sheet = Sheet.ServerMenu(it) }, group = { sheet = Sheet.Group(it) })
+                            }
                             Tab.Rules -> Rules(frame, c = c, open = { sheet = it })
-                            Tab.Achievements -> Achievements(frame)
+                            Tab.Achievements -> savedTabs.SaveableStateProvider("achievements") {
+                                Achievements(frame)
+                            }
                             Tab.Settings -> Settings(frame, c = c, openTraffic = { traffic = true },
                                 openNetwork = { id, name -> sheet = Sheet.Network(id, name) })
                         }
@@ -252,10 +261,14 @@ fun App(
             }
         }
 
+        AchievementStars(frame)
         Snack(frame, restore = { c("restore") }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
 
         when (val s = sheet) {
             null -> {}
+            is Sheet.Favorite -> FavoriteSheet(frame, s.key, c, close = { sheet = null }) {
+                if (!connect(false)) sheet = Sheet.Permission
+            }
             Sheet.Server -> ServerSheet(frame, c = c, close = { sheet = null }, all = { sheet = null; tab = Tab.Servers })
             is Sheet.Add -> AddSheet(s.text, c = c, close = { sheet = null }, scan = { sheet = Sheet.Scan },
                 manual = { sheet = Sheet.Form(null, newServerForm().toString()) })

@@ -2,6 +2,11 @@ package app.bliss
 
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +58,14 @@ import androidx.compose.ui.unit.sp
 fun Servers(frame: Frame, c: Commands, add: () -> Unit, menu: (Int) -> Unit, group: (String) -> Unit) {
     val probing = frame.servers.any { it.ping == "probing" }
     val checking = frame.servers.any { it.check == "probing" }
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(ServerFilter.All) }
+    var sort by rememberSaveable { mutableStateOf(ServerSort.Default) }
+    var expanded by remember { mutableStateOf(false) }
+    val grouped = query.isBlank() && filter == ServerFilter.All && sort == ServerSort.Default
+    val visible = remember(frame.servers, query, filter, sort) {
+        if (grouped || frame.servers.isEmpty()) emptyList() else serverView(frame.servers, query, filter, sort)
+    }
     val starred = frame.servers.withIndex().filter { it.value.favorite }
     val own = frame.servers.withIndex().filter { it.value.group == null && !it.value.favorite }
     @Composable
@@ -78,26 +91,70 @@ fun Servers(frame: Frame, c: Commands, add: () -> Unit, menu: (Int) -> Unit, gro
                     }
                 }
                 if (frame.servers.isEmpty() && frame.groups.isEmpty()) item { Empty(add) }
-                if (frame.servers.size > 1) item { AutoLine(frame, c) }
-                // Starred servers go first, wherever they came from, and are
-                // not shown a second time in their own group.
-                if (starred.isNotEmpty()) {
-                    item { Kicker("Избранное", Modifier.padding(start = 12.dp, top = 6.dp, bottom = 4.dp)) }
-                    items(starred, key = { "f${it.index}:${it.value.key}" }) { (i, s) -> Line(i, s) }
+                if (frame.servers.isNotEmpty()) item {
+                    Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Search(query, "Сервер, адрес, страна", Modifier.weight(1f)) { query = it }
+                            Spacer(Modifier.width(6.dp))
+                            Box {
+                                Chip(if (sort == ServerSort.Default) "Порядок ▾" else sort.label + " ▾",
+                                    sort != ServerSort.Default) { expanded = true }
+                                DropdownMenu(expanded, { expanded = false }, containerColor = C.Raised) {
+                                    for (option in ServerSort.entries) {
+                                        DropdownMenuItem(text = {
+                                            Text(option.label, style = T.body.copy(color = if (sort == option) C.Accent else C.Text))
+                                        }, onClick = { sort = option; expanded = false })
+                                    }
+                                }
+                            }
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (option in ServerFilter.entries) Chip(option.label, option == filter) { filter = option }
+                        }
+                        if (checking || probing) {
+                            val left = frame.servers.count { if (checking) it.check == "probing" else it.ping == "probing" }
+                            Text("Проверено ${frame.servers.size - left} из ${frame.servers.size}", style = T.small,
+                                modifier = Modifier.padding(top = 8.dp))
+                        }
+                    }
                 }
-                if (own.isNotEmpty()) item { Kicker("Свои", Modifier.padding(start = 12.dp, top = 6.dp, bottom = 4.dp)) }
-                items(own, key = { "s${it.index}:${it.value.name}" }) { (i, s) -> Line(i, s) }
-                for (g in frame.groups) {
-                    item(key = "g" + g.id) { GroupHead(g, frame.servers.count { it.group == g.id }, c, group) }
-                    val rows = frame.servers.withIndex().filter { it.value.group == g.id && !it.value.favorite }
-                    items(rows, key = { "g${g.id}:${it.index}" }) { (i, s) -> Line(i, s) }
+                if (frame.servers.size > 1 && query.isBlank() && filter == ServerFilter.All) item { AutoLine(frame, c) }
+                if (!grouped && frame.servers.isNotEmpty()) {
+                    if (visible.isEmpty()) item {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(when {
+                                query.isNotBlank() -> "Ничего не найдено"
+                                filter == ServerFilter.Stars -> "Отметьте серверы звёздочкой"
+                                checking -> "Проверяем доступ…"
+                                else -> "Нет подтверждённых серверов"
+                            }, style = T.small)
+                            if (filter == ServerFilter.Available && !checking) {
+                                Btn("Проверить доступ", icon = Icons.Shield) { c("check", "index" to null) }
+                            }
+                        }
+                    }
+                    items(visible, key = { "v${it.index}:${it.value.key}" }) { (i, s) -> Line(i, s) }
+                } else {
+                    // Starred servers go first, wherever they came from, and are
+                    // not shown a second time in their own group.
+                    if (starred.isNotEmpty()) {
+                        item { Kicker("Избранное", Modifier.padding(start = 12.dp, top = 6.dp, bottom = 4.dp)) }
+                        items(starred, key = { "f${it.index}:${it.value.key}" }) { (i, s) -> Line(i, s) }
+                    }
+                    if (own.isNotEmpty()) item { Kicker("Свои", Modifier.padding(start = 12.dp, top = 6.dp, bottom = 4.dp)) }
+                    items(own, key = { "s${it.index}:${it.value.name}" }) { (i, s) -> Line(i, s) }
+                    for (g in frame.groups) {
+                        item(key = "g" + g.id) { GroupHead(g, frame.servers.count { it.group == g.id }, c, group) }
+                        val rows = frame.servers.withIndex().filter { it.value.group == g.id && !it.value.favorite }
+                        items(rows, key = { "g${g.id}:${it.index}" }) { (i, s) -> Line(i, s) }
+                    }
                 }
                 item { Spacer(Modifier.height(96.dp)) }
             }
         }
-        Row(
+        if (frame.servers.isNotEmpty() || frame.groups.isNotEmpty()) Row(
             Modifier.align(Alignment.BottomEnd).padding(16.dp).height(56.dp).clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF2A1F37)).border(1.dp, C.Accent.copy(alpha = 0.5f), RoundedCornerShape(28.dp))
+                .background(C.Snack).border(1.dp, C.Accent.copy(alpha = 0.5f), RoundedCornerShape(28.dp))
                 .clickable(onClick = add).padding(start = 18.dp, end = 22.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

@@ -40,6 +40,7 @@ pub struct Frame {
     pub history: Vec<u64>,
     /// The connections, only while their screen is open.
     pub table: Option<Vec<ConnRow>>,
+    pub usage: Option<std::collections::BTreeMap<String, (u64, u64)>>,
     /// The journal, only while its tab is open.
     pub log: Option<Vec<String>>,
     pub toast: Option<Toast>,
@@ -455,6 +456,17 @@ pub enum UiCommand {
     /// «Поделиться журналом»: the journal with every secret taken out,
     /// written to `journal.txt` beside the profile (`Frame::journal`).
     ShareLog,
+    ClearLog,
+    Usage {
+        days: u8,
+    },
+    BatchApps {
+        apps: std::collections::BTreeMap<String, String>,
+        action: Option<String>,
+    },
+    ImportRules {
+        rules: Vec<ImportedRule>,
+    },
 }
 
 fn yes() -> bool {
@@ -595,4 +607,12 @@ mod tests {
         assert!(!json.contains("AAAAAAAA"), "{json}");
         assert!(json.contains("REALITY"), "{json}");
     }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ImportedRule {
+    pub name: String,
+    pub action: String,
+    pub text: String,
+    pub enabled: bool,
 }

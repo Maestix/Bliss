@@ -1,6 +1,15 @@
 package app.bliss
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -63,12 +72,12 @@ fun Rules(frame: Frame, c: Commands, open: (Sheet) -> Unit) {
                     style = T.small)
             }
             Segments(listOf("apps" to "Приложения", "list" to "Список правил"), tab, Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) { tab = it }
-            if (tab == "apps") AppList(frame, open) else RuleList(frame, c, open)
+            if (tab == "apps") AppList(frame, c, open) else RuleList(frame, c, open)
         }
         if (tab == "list") {
             Row(
                 Modifier.align(Alignment.BottomEnd).padding(16.dp).height(56.dp).clip(RoundedCornerShape(28.dp))
-                    .background(Color(0xFF2A1F37)).border(1.dp, C.Accent.copy(alpha = 0.5f), RoundedCornerShape(28.dp))
+                    .background(C.Snack).border(1.dp, C.Accent.copy(alpha = 0.5f), RoundedCornerShape(28.dp))
                     .clickable { open(Sheet.RuleEdit(null)) }.padding(start = 18.dp, end = 22.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -101,7 +110,7 @@ fun Segments(options: List<Pair<String, String>>, on: String, modifier: Modifier
 // --- apps --------------------------------------------------------------------
 
 @Composable
-private fun AppList(frame: Frame, open: (Sheet) -> Unit) {
+private fun AppList(frame: Frame, c: Commands, open: (Sheet) -> Unit) {
     val context = LocalContext.current
     val apps by produceState<List<AppInfo>?>(null) { value = Apps.load(context) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -110,19 +119,70 @@ private fun AppList(frame: Frame, open: (Sheet) -> Unit) {
     val bypass = remember(frame.rules, Bypass.version) { Bypass.read(context) }
     val ruled = frame.rules.mapNotNull { r -> r.app?.let { it.lowercase() to r } }.toMap()
     val all = apps
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        item { Search(query, "Найти приложение") { query = it } }
-        if (all == null) item { Text("Собираю список приложений…", style = T.small, modifier = Modifier.padding(16.dp)) }
-        else {
-            val found = all.filter { query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true) }
-            // Apps with a way of their own first: they are what a person comes back to.
-            val (own, rest) = found.partition { ruled.containsKey(it.pkg.lowercase()) || it.pkg in bypass }
-            if (own.isNotEmpty()) item { Kicker("Со своим правилом", Modifier.padding(start = 12.dp, top = 8.dp, bottom = 4.dp)) }
-            items(own, key = { "o" + it.pkg }) { AppLine(it, ruled[it.pkg.lowercase()], it.pkg in bypass) { open(Sheet.App(it.pkg, it.label)) } }
-            if (rest.isNotEmpty()) item { Kicker("Остальные · по правилам сайтов", Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp)) }
-            items(rest, key = { "r" + it.pkg }) { AppLine(it, null, false) { open(Sheet.App(it.pkg, it.label)) } }
+    var selecting by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    androidx.activity.compose.BackHandler(selecting) { selecting = false; selected = emptySet() }
+    Column {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Search(query, "Найти приложение", Modifier.weight(1f)) { query = it }
+            Spacer(Modifier.width(6.dp))
+            Chip(if (selecting) "Отмена" else "Выбрать", selecting) {
+                selecting = !selecting
+                selected = emptySet()
+            }
         }
-        item { Spacer(Modifier.height(24.dp)) }
+        if (selecting) {
+            val available = all.orEmpty().filter { it.pkg !in bypass && (query.isBlank() ||
+                it.label.contains(query, true) || it.pkg.contains(query, true)) }
+            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Выбрано: ${selected.size}", style = T.small, modifier = Modifier.weight(1f))
+                Chip("Все найденные", false) { selected = selected + available.map { it.pkg } }
+            }
+            if (selected.size > 500) Text("За раз можно изменить до 500 приложений", style = T.small)
+            if (selected.size in 1..500) {
+                Row(Modifier.padding(8.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (action in listOf("proxy", "direct", "block", null)) {
+                        Chip(action?.let(::actionWord) ?: "Сбросить", true, action?.let(::actionColor) ?: C.N400) {
+                            val batch = org.json.JSONObject()
+                            all.orEmpty().filter { it.pkg in selected && it.pkg !in bypass }
+                                .forEach { batch.put(it.pkg, it.label) }
+                            c("batch_apps", "apps" to batch, "action" to action)
+                            selected = emptySet()
+                            selecting = false
+                        }
+                    }
+                }
+            }
+            if (bypass.isNotEmpty()) Text("Приложения мимо VPN не участвуют", style = T.tiny, modifier = Modifier.padding(horizontal = 12.dp))
+        }
+        @Composable
+        fun Line(app: AppInfo) {
+            val excluded = app.pkg in bypass
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selecting && !excluded) Text(if (app.pkg in selected) "✓" else "○",
+                    style = T.card.copy(color = C.Accent), modifier = Modifier.clickable {
+                        selected = if (app.pkg in selected) selected - app.pkg else selected + app.pkg
+                    }.padding(10.dp))
+                AppLine(app, ruled[app.pkg.lowercase()], excluded) {
+                    if (!selecting) open(Sheet.App(app.pkg, app.label))
+                    else if (!excluded) selected = if (app.pkg in selected) selected - app.pkg else selected + app.pkg
+                }
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+            if (all == null) item { Text("Собираю список приложений…", style = T.small, modifier = Modifier.padding(16.dp)) }
+            else {
+                val found = all.filter { query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true) }
+                // Apps with a way of their own first: they are what a person comes back to.
+                val (own, rest) = found.partition { ruled.containsKey(it.pkg.lowercase()) || it.pkg in bypass }
+                if (own.isNotEmpty()) item { Kicker("Со своим правилом", Modifier.padding(start = 12.dp, top = 8.dp, bottom = 4.dp)) }
+                items(own, key = { "o" + it.pkg }) { Line(it) }
+                if (rest.isNotEmpty()) item { Kicker("Остальные · по правилам сайтов", Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp)) }
+                items(rest, key = { "r" + it.pkg }) { Line(it) }
+            }
+            item { Spacer(Modifier.height(24.dp)) }
+        }
     }
 }
 
@@ -229,7 +289,64 @@ fun AppSheet(frame: Frame, pkg: String, label: String, c: Commands, close: () ->
 
 @Composable
 private fun RuleList(frame: Frame, c: Commands, open: (Sheet) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+    val list = rememberLazyListState()
+    var from by remember(frame.rules) { mutableStateOf<Int?>(null) }
+    var to by remember(frame.rules) { mutableStateOf<Int?>(null) }
+    var finger by remember { mutableStateOf(0f) }
+    var grab by remember { mutableStateOf(0f) }
+    fun at(y: Float) = list.layoutInfo.visibleItemsInfo.firstOrNull {
+        it.key is Int && y >= it.offset && y < it.offset + it.size
+    }
+    fun reset() { from = null; to = null }
+    LaunchedEffect(from) {
+        if (from != null) while (true) {
+            val h = list.layoutInfo.viewportEndOffset
+            val edge = h / 8f
+            val step = when {
+                finger < edge -> -edge / 8
+                finger > h - edge -> edge / 8
+                else -> 0f
+            }
+            if (step != 0f) {
+                list.scrollBy(step)
+                at(finger.coerceIn(0f, (h - 1).coerceAtLeast(0).toFloat()))?.let { to = it.key as Int }
+            }
+            kotlinx.coroutines.delay(20)
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp).pointerInput(frame.rules) {
+        // Intercept only the grip, before the list or the row can claim the drag.
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (down.position.x > 46.dp.toPx()) return@awaitEachGesture
+            val row = at(down.position.y) ?: return@awaitEachGesture
+            val index = row.key as Int
+            down.consume()
+            grab = down.position.y - row.offset
+            finger = down.position.y
+            from = index
+            to = index
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val point = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (point.isConsumed || event.changes.size > 1) break
+                    point.consume()
+                    finger = point.position.y
+                    at(finger)?.let { to = it.key as Int }
+                    if (!point.pressed) {
+                        val target = to
+                        if (target != null && index != target) c("move_rule", "from" to index, "to" to target)
+                        break
+                    }
+                }
+            } finally {
+                reset()
+            }
+        }
+    }, state = list) {
+        item { RuleFiles(frame.rules, c) }
+        item { Text("Перетаскивайте за ≡ слева", style = T.tiny, modifier = Modifier.padding(8.dp)) }
         if (frame.presets.isNotEmpty()) item {
             Row(Modifier.padding(bottom = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (p in frame.presets) {
@@ -252,12 +369,19 @@ private fun RuleList(frame: Frame, c: Commands, open: (Sheet) -> Unit) {
                 }
             }
         }
-        itemsIndexed(frame.rules) { i, r ->
+        itemsIndexed(frame.rules, key = { i, _ -> i }) { i, r ->
+            val moving = i == from
             Row(
-                Modifier.padding(bottom = 4.dp).fillMaxWidth().heightIn(min = 58.dp).clip(RoundedCornerShape(16.dp))
-                    .background(Color(0x08EFE8F5)).clickable { open(Sheet.RuleEdit(i)) }.padding(horizontal = 12.dp),
+                Modifier.zIndex(if (moving) 1f else 0f).graphicsLayer {
+                    if (moving) {
+                        translationY = finger - grab - (list.layoutInfo.visibleItemsInfo.find { it.key == i }?.offset ?: 0)
+                        alpha = 0.85f
+                    }
+                }.padding(bottom = 4.dp).fillMaxWidth().heightIn(min = 58.dp).clip(RoundedCornerShape(16.dp))
+                    .background(if (moving) C.Snack else if (i == to) C.Accent.copy(alpha = 0.32f) else C.Tint).clickable { open(Sheet.RuleEdit(i)) }.padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Text("≡", style = T.sheet.copy(color = C.N300), modifier = Modifier.width(32.dp))
                 Toggle(r.enabled) { c("rule", "index" to i, "on" to it) }
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp).alpha(if (r.enabled) 1f else 0.42f)) {
                     Row {
@@ -296,11 +420,11 @@ private enum class Adding { None, Site, App, Sites, Country, Address }
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun RuleEditor(frame: Frame, index: Int?, c: Commands, close: () -> Unit) {
+fun RuleEditor(frame: Frame, index: Int?, c: Commands, close: () -> Unit, initial: String = "") {
     val old = index?.let { frame.rules.getOrNull(it) }
     var name by remember { mutableStateOf(if (old?.named == true) old.name else "") }
     var action by remember { mutableStateOf(old?.action?.takeIf { it != "vpn" } ?: "proxy") }
-    val written = old?.text?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+    val written = (old?.text ?: initial).lines().map { it.trim() }.filter { it.isNotEmpty() }
     // The network is not one of the conditions but a limit on them all, as
     // in xray: chosen apart, «UDP» with port 443 being QUIC.
     val isNetwork = { line: String -> line.startsWith("network:", ignoreCase = true) }

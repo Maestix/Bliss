@@ -98,6 +98,8 @@ pub struct Tracker {
     active: RwLock<HashMap<ConnectionId, Arc<Connection>>>,
     recent: RwLock<VecDeque<Snapshot>>,
     totals: Totals,
+    // Only the phone opts into retaining package totals after history eviction.
+    closed_by_app: Option<RwLock<HashMap<String, (u64, u64)>>>,
 }
 
 #[derive(Debug, Default)]
@@ -108,9 +110,40 @@ struct Totals {
     blocked: AtomicU64,
 }
 
+fn add_app(totals: &mut HashMap<String, (u64, u64)>, conn: &Connection) {
+    let sum = totals
+        .entry(conn.process.clone().unwrap_or_default())
+        .or_default();
+    sum.0 += conn.up();
+    sum.1 += conn.down();
+}
+
 impl Tracker {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with_app_totals() -> Self {
+        Self {
+            closed_by_app: Some(RwLock::default()),
+            ..Self::new()
+        }
+    }
+
+    /// Read the active rows and the closed totals under the same lock as close.
+    pub fn app_totals(&self) -> HashMap<String, (u64, u64)> {
+        let active = self.active.read().expect("tracker lock");
+        let mut totals = self
+            .closed_by_app
+            .as_ref()
+            .expect("app totals enabled")
+            .read()
+            .expect("app lock")
+            .clone();
+        for conn in active.values() {
+            add_app(&mut totals, conn);
+        }
+        totals
     }
 
     pub fn open(
@@ -143,9 +176,14 @@ impl Tracker {
 
     /// Move a connection into the recent list, evicting the oldest if full.
     pub fn close(&self, id: ConnectionId) {
-        let Some(conn) = self.active.write().expect("tracker lock").remove(&id) else {
+        let mut active = self.active.write().expect("tracker lock");
+        let Some(conn) = active.remove(&id) else {
             return;
         };
+        if let Some(apps) = &self.closed_by_app {
+            add_app(&mut apps.write().expect("app lock"), &conn);
+        }
+        drop(active);
 
         self.totals.up.fetch_add(conn.up(), Ordering::Relaxed);
         self.totals.down.fetch_add(conn.down(), Ordering::Relaxed);
@@ -224,6 +262,25 @@ fn snapshot(c: &Connection, closed_at: Option<jiff::Timestamp>) -> Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_totals_follow_live_rows_and_survive_eviction() {
+        let t = Tracker::with_app_totals();
+        for i in 1..=RECENT_CAP + 2 {
+            let c = t.open(
+                Target::domain("a.example", 443),
+                Route::Proxy,
+                "default",
+                Some("example.app".into()),
+            );
+            c.add_up(1);
+            c.add_down(2);
+            let expected = (i as u64, 2 * i as u64);
+            assert_eq!(t.app_totals()["example.app"], expected);
+            t.close(c.id);
+            assert_eq!(t.app_totals()["example.app"], expected);
+        }
+    }
 
     fn tracker_with(n: usize) -> Tracker {
         let t = Tracker::new();

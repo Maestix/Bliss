@@ -17,14 +17,37 @@ import androidx.compose.ui.unit.sp
  * from theme.css through the generated `Tokens`; the radii and the sizes are
  * the phone's own.
  */
+enum class Palette(val label: String, val ground: Color, val card: Color, val accent: Color, val second: Color) {
+    Bliss("Bliss", Tokens.BG, Tokens.SURFACE, Tokens.ACCENT, Tokens.ACCENT_2),
+    Amoled("AMOLED", Color.Black, Color(0xFF101013), Color(0xFFFF99D2), Color(0xFFB69CFF)),
+    Ocean("Океан", Color(0xFF081422), Color(0xFF11263B), Color(0xFF78D8FF), Color(0xFF9FABFF)),
+    Mint("Мята", Color(0xFF081916), Color(0xFF102C27), Color(0xFF77EBBD), Color(0xFF78CDEB)),
+}
+
 object C {
-    val Bg = Tokens.BG
-    val Surface = Tokens.SURFACE
+    private val selected = androidx.compose.runtime.mutableStateOf(Palette.Bliss)
+    val palette get() = selected.value
+
+    fun restore(context: android.content.Context) {
+        val name = context.getSharedPreferences("appearance", 0).getString("palette", null)
+        selected.value = Palette.entries.find { it.name == name } ?: Palette.Bliss
+    }
+
+    fun select(context: android.content.Context, choice: Palette) {
+        selected.value = choice
+        context.getSharedPreferences("appearance", 0).edit().putString("palette", choice.name).apply()
+    }
+
+    private fun tone(original: Color, base: Color, target: Color, amount: Float) =
+        if (palette == Palette.Bliss) original else androidx.compose.ui.graphics.lerp(base, target, amount)
+
+    val Bg get() = palette.ground
+    val Surface get() = palette.card
     val Text = Tokens.TEXT
-    val Accent = Tokens.ACCENT
-    val Accent300 = Tokens.ACCENT_300
-    val Violet = Tokens.ACCENT_2
-    val Violet300 = Tokens.ACCENT_2_300
+    val Accent get() = palette.accent
+    val Accent300 get() = tone(Tokens.ACCENT_300, Accent, Color.White, 0.25f)
+    val Violet get() = palette.second
+    val Violet300 get() = tone(Tokens.ACCENT_2_300, Violet, Color.White, 0.25f)
     val Good = Tokens.GOOD
     val Bad = Tokens.BAD
     val Vpn = Tokens.VPN
@@ -36,9 +59,9 @@ object C {
     val N700 = Tokens.NEUTRAL_700
 
     // Mixes the desktop writes as rgba() in ui.rs and app.css.
-    val Raised = Color(0xFF251C31)
-    val Sunk = Color(0xFF120C1A)
-    val Snack = Color(0xFF2A2036)
+    val Raised get() = tone(Color(0xFF251C31), Surface, Accent, 0.06f)
+    val Sunk get() = tone(Color(0xFF120C1A), Bg, Color.Black, 0.22f)
+    val Snack get() = tone(Color(0xFF2A2036), Surface, Accent, 0.1f)
     val BadText = Color(0xFFF2A7AD)
     val BlockText = Color(0xFFEC8A8D)
     val Hair = Color(0x1AEFE8F5)

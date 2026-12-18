@@ -585,6 +585,8 @@ struct Engine {
     last: (Instant, u64, u64),
     rates: (u64, u64),
     table_open: bool,
+    usage: crate::usage::Usage,
+    usage_days: u8,
     log_open: bool,
     warnings: Vec<String>,
     /// The phone's own settings (geo.rs).
@@ -679,7 +681,9 @@ impl Engine {
             pending: None,
             pinged_at: None,
             tried: std::collections::HashSet::new(),
-            tracker: Arc::new(Tracker::new()),
+            tracker: Arc::new(Tracker::with_app_totals()),
+            usage: crate::usage::Usage::load(&files_dir),
+            usage_days: 0,
             names: Arc::new(bliss_tun::names::FakeNames::new()),
             version: None,
             pings: HashMap::new(),
@@ -759,6 +763,8 @@ impl Engine {
         let mut lists =
             tokio::time::interval_at(tokio::time::Instant::now() + REFRESH_CHECK, REFRESH_CHECK);
         lists.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut checkpoint = tokio::time::interval(Duration::from_secs(60));
+        checkpoint.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut drawn = 0usize;
         loop {
             tokio::select! {
@@ -773,6 +779,10 @@ impl Engine {
                     self.sample();
                     self.count();
                     self.publish();
+                }
+                _ = checkpoint.tick(), if self.running.is_some() => {
+                    self.record_usage();
+                    self.usage.save();
                 }
                 _ = lists.tick() => {
                     self.count();
@@ -790,7 +800,7 @@ impl Engine {
                         self.health(false);
                     }
                     drawn = now;
-                    if drawn == 0 { self.history.clear(); self.table_open = false; self.log_open = false; }
+                    if drawn == 0 { self.history.clear(); self.table_open = false; self.log_open = false; self.usage_days = 0; }
                     self.publish();
                 }
             }
@@ -1113,6 +1123,26 @@ impl Engine {
             UiCommand::Table { open } => self.table_open = open,
             UiCommand::Log { open } => self.log_open = open,
             UiCommand::ShareLog => self.share_log(),
+            UiCommand::ClearLog => crate::logs::clear(),
+            UiCommand::Usage { days } => {
+                self.usage_days = if matches!(days, 1 | 7 | 30) { days } else { 0 };
+                self.record_usage();
+            }
+            UiCommand::BatchApps { apps, action } => {
+                if !apps.is_empty()
+                    && apps.len() <= 500
+                    && matches!(action.as_deref(), None | Some("direct" | "block" | "proxy"))
+                {
+                    for (package, label) in apps {
+                        self.set_app_route(&package, &label, action.as_deref());
+                    }
+                    self.commit_routing();
+                    self.toast("Маршруты приложений сохранены", false, false);
+                } else {
+                    self.toast("Выберите от 1 до 500 приложений", true, false);
+                }
+            }
+            UiCommand::ImportRules { rules } => self.import_rules(rules),
             UiCommand::Auto { on } => self.set_auto(on),
             UiCommand::Network {
                 kind,
@@ -1351,6 +1381,8 @@ impl Engine {
             return;
         };
         let serving = Arc::clone(&running.serving);
+        self.record_usage();
+        self.usage.save();
         self.count();
         let link = self.current_link().unwrap_or_default();
         self.epoch += 1;
@@ -1381,6 +1413,8 @@ impl Engine {
     }
 
     fn disconnect(&mut self) {
+        self.record_usage();
+        self.usage.save();
         self.count();
         self.epoch += 1;
         self.pending = None;
@@ -1398,6 +1432,8 @@ impl Engine {
 
     fn fail(&mut self, why: String) {
         tracing::warn!("tunnel: {why}");
+        self.record_usage();
+        self.usage.save();
         self.count();
         self.achieve(Event::Failed);
         if let Some(running) = self.running.take() {
@@ -2114,6 +2150,11 @@ impl Engine {
     /// (first in the list, so it wins over the rules about sites), or, for
     /// none, taken away.
     fn app_route(&mut self, package: &str, label: &str, action: Option<&str>) {
+        self.set_app_route(package, label, action);
+        self.commit_routing();
+    }
+
+    fn set_app_route(&mut self, package: &str, label: &str, action: Option<&str>) {
         let package = package.trim();
         if package.is_empty() {
             return;
@@ -2145,9 +2186,57 @@ impl Engine {
                     ..Rule::default()
                 },
             ),
-            (None, None) => return,
+            (None, None) => (),
         }
-        self.commit_routing();
+    }
+
+    fn import_rules(&mut self, entries: Vec<crate::protocol::ImportedRule>) {
+        if entries.is_empty() || entries.len() > 1000 {
+            self.toast("В файле должно быть от 1 до 1000 правил", true, false);
+            return;
+        }
+        // Validate the entire file before touching the profile or the live router.
+        let mut additions = Vec::<Rule>::new();
+        for (index, entry) in entries.into_iter().enumerate() {
+            let parsed = rule_text::parse(
+                &entry.name,
+                crate::protocol::action_of(&entry.action),
+                &entry.text,
+            );
+            let Ok(mut rule) = parsed else {
+                self.toast(&format!("Ошибка в правиле №{}", index + 1), true, false);
+                return;
+            };
+            if rule.is_empty() || !matches!(entry.action.as_str(), "proxy" | "direct" | "block") {
+                self.toast(
+                    &format!("Неподдерживаемое правило №{}", index + 1),
+                    true,
+                    false,
+                );
+                return;
+            }
+            rule.enabled = entry.enabled;
+            if !self
+                .profile
+                .routing
+                .rules
+                .iter()
+                .chain(&additions)
+                .any(|old| {
+                    old.name == rule.name
+                        && old.action == rule.action
+                        && rule_text::to_text(old) == rule_text::to_text(&rule)
+                })
+            {
+                additions.push(rule);
+            }
+        }
+        let count = additions.len();
+        if count > 0 {
+            self.profile.routing.rules.extend(additions);
+            self.commit_routing();
+        }
+        self.toast(&format!("Добавлено правил: {count}"), false, false);
     }
 
     // --- rule sets -------------------------------------------------------------
@@ -2917,6 +3006,9 @@ impl Engine {
     /// on every tick while a screen is open, every half hour while none is,
     /// and as the tunnel goes down.
     fn count(&mut self) {
+        if self.usage_days > 0 {
+            self.record_usage();
+        }
         let (up, down, _) = self.tracker.totals();
         let (bytes, blocked) = (up + down, self.tracker.blocked());
         let new_bytes = bytes.saturating_sub(self.counted.0);
@@ -2977,6 +3069,11 @@ impl Engine {
         } else {
             let _ = std::fs::remove_file(self.paths.selected());
         }
+    }
+
+    fn record_usage(&mut self) {
+        self.usage
+            .sample(jiff::Zoned::now().date(), self.tracker.app_totals());
     }
 
     fn publish(&mut self) {
@@ -3141,6 +3238,8 @@ impl Engine {
             },
             history: self.history.iter().copied().collect(),
             table,
+            usage: (self.usage_days > 0)
+                .then(|| self.usage.view(jiff::Zoned::now().date(), self.usage_days)),
             log: self.log_open.then(crate::logs::lines),
             toast: self.toast.clone(),
             engine: self
@@ -3808,6 +3907,50 @@ mod tests {
         assert!(started.elapsed() < CHECK_TIMEOUT + Duration::from_secs(5));
         assert!(!paths.files.join("checks").join("0").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn rule_files_are_validated_before_appending_and_apps_change_together() {
+        let dir = std::env::temp_dir().join(format!("bliss-batch-{}", std::process::id()));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (frames, _) = watch::channel(Frame::default());
+        let mut engine = Engine::load(
+            Paths {
+                files: dir.clone(),
+                libs: dir.clone(),
+                socket: dir.join("s"),
+            },
+            tx.downgrade(),
+            frames,
+        );
+        let before = engine.profile.routing.rules.len();
+        let entry = |text: &str| crate::protocol::ImportedRule {
+            name: "Example".into(),
+            text: text.into(),
+            action: "block".into(),
+            enabled: false,
+        };
+        engine.import_rules(vec![entry("full:a.example"), entry("port:0")]);
+        assert_eq!(engine.profile.routing.rules.len(), before);
+        engine.import_rules(vec![entry("full:a.example"), entry("full:a.example")]);
+        assert_eq!(engine.profile.routing.rules.len(), before + 1);
+        assert!(!engine.profile.routing.rules[before].enabled);
+        let batch = |action| UiCommand::BatchApps {
+            apps: [
+                ("app.example.a".into(), "A".into()),
+                ("app.example.b".into(), "B".into()),
+            ]
+            .into(),
+            action,
+        };
+        engine.ui(batch(Some("direct".into())));
+        assert_eq!(engine.profile.routing.rules.len(), before + 3);
+        engine.ui(batch(Some("proxy".into())));
+        assert_eq!(engine.profile.routing.rules.len(), before + 3);
+        engine.ui(batch(None));
+        assert_eq!(engine.profile.routing.rules.len(), before + 1);
+        drop(engine);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

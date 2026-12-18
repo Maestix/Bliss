@@ -20,6 +20,7 @@ pub mod networks;
 pub mod protocol;
 pub mod report;
 pub mod ui;
+mod usage;
 
 /// The desktop's subscription fetch and list reader, used as they are rather
 /// than copied: they need nothing of the desktop's but `plural` (ui.rs).
