@@ -822,14 +822,33 @@ pub fn apply_subscription(
     // Everything before the first of them is not theirs, so after they are
     // taken out this is still where they began.
     let place = profile.servers.iter().position(|s| s.group == group);
+    let old_links: Vec<_> = before.iter().map(|link| link.trim()).collect();
+    let changes = crate::subscription::favorite_link_changes(&old_links, &fetched.links.links);
     // A star stays on a server the list still brings.
-    let starred: std::collections::HashSet<String> = profile
+    let starred = profile
         .servers
         .iter()
         .filter(|s| s.group == group && s.favorite)
-        .map(|s| s.link.trim().to_owned())
-        .collect();
+        .map(|s| {
+            let link = s.link.trim();
+            changes.get(link).copied().unwrap_or(link)
+        })
+        .map(str::to_owned)
+        .collect::<std::collections::HashSet<String>>();
     profile.servers.retain(|s| s.group != group);
+
+    // If a duplicate already exists outside the group, keep the star on it.
+    for entry in &mut profile.servers {
+        if starred.contains(entry.link.trim())
+            && fetched
+                .links
+                .links
+                .iter()
+                .any(|link| link == entry.link.trim())
+        {
+            entry.favorite = true;
+        }
+    }
 
     let room = MAX_PROFILE_SERVERS.saturating_sub(profile.servers.len());
     let fresh: Vec<ServerEntry> = fetched
@@ -1363,6 +1382,30 @@ mod tests {
         assert_eq!(links(&profile), [SECOND]);
         assert!(delete_server(&mut profile, FIRST).is_err(), "gone already");
         assert_eq!(links(&profile), [SECOND]);
+    }
+
+    #[test]
+    fn a_subscription_refresh_keeps_the_star_under_an_equivalent_link() {
+        let old = "socks://a.example:1080?x=1&y=2#City";
+        let fresh = "socks://a.example:1080?y=2&x=1#City";
+        for existing_copy in [false, true] {
+            let mut profile = Profile::default();
+            let sub = add_subscription(&mut profile, "https://sub.example/list", 1).unwrap();
+            apply_subscription(&mut profile, &sub.id, &fetched(&[old.into()], None), 1).unwrap();
+            profile.servers[0].favorite = true;
+            if existing_copy {
+                profile.servers.push(ServerEntry {
+                    link: fresh.into(),
+                    name: None,
+                    group: None,
+                    favorite: false,
+                });
+            }
+            apply_subscription(&mut profile, &sub.id, &fetched(&[fresh.into()], None), 2).unwrap();
+            assert_eq!(profile.servers.len(), 1);
+            assert_eq!(profile.servers[0].link, fresh);
+            assert!(profile.servers[0].favorite);
+        }
     }
 
     #[test]

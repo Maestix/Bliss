@@ -12,7 +12,7 @@
 //! while a client that draws them is connected (docs/android-stack.md, rule 2).
 
 use crate::achievements::Event;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
@@ -1827,11 +1827,32 @@ impl Engine {
                         .iter()
                         .any(|e| &e.link == link && e.group.as_deref() == Some(id.as_str()))
                 });
+                let old_links: Vec<_> = self
+                    .profile
+                    .servers
+                    .iter()
+                    .filter(|entry| entry.group.as_deref() == Some(id.as_str()))
+                    .map(|entry| entry.link.as_str())
+                    .collect();
+                let kept = self.profile.servers.len() - old_links.len();
+                let room = MAX_PROFILE_SERVERS.saturating_sub(kept);
+                let count = fetched.links.links.len().min(room);
+                let changes: HashMap<_, _> = if self.settings.favorites.is_empty() {
+                    HashMap::new()
+                } else {
+                    let accepted: HashSet<_> = fetched.links.links[..count]
+                        .iter()
+                        .map(String::as_str)
+                        .collect();
+                    subscription::favorite_link_changes(&old_links, &fetched.links.links)
+                        .into_iter()
+                        .filter(|(_, new)| accepted.contains(new))
+                        .map(|(old, new)| (bliss_proto::link_key(old), bliss_proto::link_key(new)))
+                        .collect()
+                };
                 self.profile
                     .servers
                     .retain(|entry| entry.group.as_deref() != Some(id.as_str()));
-                let room = MAX_PROFILE_SERVERS.saturating_sub(self.profile.servers.len());
-                let count = fetched.links.links.len().min(room);
                 // Said, not dropped in silence: a provider's new servers in a
                 // form bliss cannot read would otherwise never be missed.
                 let skipped = fetched.links.foreign + fetched.links.broken;
@@ -1873,7 +1894,10 @@ impl Engine {
                 if self.selected.is_none() {
                     self.selected = self.profile.servers.first().map(|e| e.link.clone());
                 }
-                self.save();
+                let saved = self.save();
+                if self.move_subscription_favorites(&changes) && saved {
+                    self.settings.save(&self.paths.files);
+                }
                 self.reparse();
                 if std::mem::take(&mut self.pending_switch) && self.running.is_some() {
                     self.switch();
@@ -2865,6 +2889,39 @@ impl Engine {
         Ok(format!("Сервер «{tag}» сохранён"))
     }
 
+    fn move_subscription_favorites(&mut self, changes: &HashMap<String, String>) -> bool {
+        let stars = &mut self.settings.favorites;
+        if !stars.iter().any(|key| changes.contains_key(key)) {
+            return false;
+        }
+
+        // An exact copy from another group still uses the old key.
+        let present: HashSet<_> = self
+            .profile
+            .servers
+            .iter()
+            .map(|entry| bliss_proto::link_key(&entry.link))
+            .collect();
+        let mut additional = Vec::new();
+        for key in &mut *stars {
+            if let Some(new) = changes.get(key) {
+                if present.contains(key) {
+                    additional.push(new.clone());
+                } else {
+                    key.clone_from(new);
+                }
+            }
+        }
+        let mut seen = HashSet::new();
+        stars.retain(|key| seen.insert(key.clone()));
+        for key in additional {
+            if stars.len() < MAX_FAVORITES && seen.insert(key.clone()) {
+                stars.push(key);
+            }
+        }
+        true
+    }
+
     /// A star on a server or off it. The stars are kept by key, so a list
     /// refreshed under them keeps them; a key whose server is gone is
     /// dropped as the next star is set, and past `MAX_FAVORITES` the oldest.
@@ -3051,7 +3108,7 @@ impl Engine {
         });
     }
 
-    fn save(&mut self) {
+    fn save(&mut self) -> bool {
         let path = self.paths.profile();
         let result = toml::to_string(&self.profile)
             .map_err(|e| e.to_string())
@@ -3061,7 +3118,7 @@ impl Engine {
                     .and_then(|()| std::fs::rename(&tmp, &path))
                     .map_err(|e| e.to_string())
             });
-        if let Err(e) = result {
+        if let Err(e) = &result {
             tracing::error!("engine: the profile was not saved: {e}");
         }
         if let Some(link) = &self.selected {
@@ -3069,6 +3126,7 @@ impl Engine {
         } else {
             let _ = std::fs::remove_file(self.paths.selected());
         }
+        result.is_ok()
     }
 
     fn record_usage(&mut self) {
@@ -3755,6 +3813,100 @@ async fn handshake(host: &str, port: u16) -> Option<u32> {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[tokio::test]
+    async fn a_subscription_refresh_keeps_the_star_under_an_equivalent_link() {
+        for fresh in [
+            "socks://127.0.0.1:1?x=1&y=2#City",
+            "socks://127.0.0.1:1?y=2&x=1#City",
+        ] {
+            let dir = std::env::temp_dir().join(format!(
+                "bliss-star-audit-{}-{}",
+                std::process::id(),
+                bliss_proto::link_key(fresh)
+            ));
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let (frames, frame) = watch::channel(Frame::default());
+            let mut engine = Engine::load(
+                Paths {
+                    files: dir.clone(),
+                    libs: dir.clone(),
+                    socket: dir.join("s"),
+                },
+                tx.downgrade(),
+                frames,
+            );
+            let old = "socks://127.0.0.1:1?x=1&y=2#City";
+            let id = "audit".to_owned();
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/sub", listener.local_addr().unwrap());
+            let stub = tokio::spawn(async move {
+                use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    request.push(stream.read_u8().await.unwrap());
+                }
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{fresh}",
+                    fresh.len()
+                );
+                stream.write_all(response.as_bytes()).await.unwrap();
+            });
+            engine.profile.subscriptions.push(Subscription {
+                id: id.clone(),
+                url: url.clone(),
+                name: "Audit".into(),
+                updated: None,
+                renamed: false,
+                usage: None,
+            });
+            let result = |link| {
+                Ok(subscription::Fetched {
+                    links: subscription::links_in(link),
+                    title: None,
+                    usage: None,
+                })
+            };
+            engine.obey(Cmd::Fetched {
+                id: id.clone(),
+                url: url.clone(),
+                result: result(old),
+            });
+            engine.obey(Cmd::Ui(UiCommand::Favorite {
+                key: crate::protocol::server_key(old),
+                on: true,
+            }));
+            engine.publish();
+            assert!(frame.borrow().servers[0].favorite);
+            engine.obey(Cmd::Ui(UiCommand::Refresh { id: Some(id) }));
+            loop {
+                let cmd = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                if matches!(&cmd, Cmd::Fetched { .. }) {
+                    engine.obey(cmd);
+                    break;
+                }
+            }
+            tokio::time::timeout(Duration::from_secs(5), stub)
+                .await
+                .unwrap()
+                .unwrap();
+            engine.publish();
+            let view = frame.borrow();
+            assert_eq!(view.servers.len(), 1);
+            assert_eq!(view.servers[0].name, "City");
+            assert_eq!(engine.selected.as_deref(), Some(fresh));
+            assert!(view.servers[0].favorite);
+            assert_eq!(
+                geo::Settings::load(&dir).favorites,
+                [crate::protocol::server_key(fresh)]
+            );
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
 
     /// A downloaded engine is kept only while it runs and is newer than the
     /// APK's: an update of Bliss that brings a newer one lets it go, as does

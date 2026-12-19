@@ -7,6 +7,8 @@
 //! gets the plain links, which is what bliss wants — so it introduces itself as
 //! itself rather than as another client.
 
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -67,6 +69,66 @@ pub fn links_in(text: &str) -> Links {
         }
     }
     found
+}
+
+/// Changed links that still identify the same server in a refreshed group.
+/// Exact links keep their own stars. A changed link must match exactly one
+/// entry in each list, ignoring its display name and query field order.
+pub(crate) fn favorite_link_changes<'a>(
+    old: &[&'a str],
+    new: &'a [String],
+) -> HashMap<&'a str, &'a str> {
+    fn unique<'a>(links: impl Iterator<Item = &'a str>) -> HashMap<Cow<'a, str>, Option<&'a str>> {
+        let mut matches = HashMap::new();
+        for link in links {
+            matches
+                .entry(favorite_identity(link))
+                .and_modify(|entry| *entry = None)
+                .or_insert(Some(link));
+        }
+        matches
+    }
+
+    let exact: HashSet<_> = new.iter().map(String::as_str).collect();
+    let new_by_identity = unique(new.iter().map(String::as_str));
+    unique(old.iter().copied())
+        .into_iter()
+        .filter_map(|(identity, old_link)| {
+            let old_link = old_link?;
+            let new_link = new_by_identity.get(&identity).copied().flatten()?;
+            (!exact.contains(old_link)).then_some((old_link, new_link))
+        })
+        .collect()
+}
+
+/// Keep every connection parameter and keep the order of repeated fields.
+fn favorite_identity(link: &str) -> Cow<'_, str> {
+    let bare = link.split('#').next().unwrap_or(link);
+    let Some((address, query)) = bare.split_once('?') else {
+        return Cow::Borrowed(bare);
+    };
+    // Leave unusual field names alone, since decoding could make two names equal.
+    let fields = query.split('&').map(|field| {
+        let name = field.split_once('=').map_or(field, |(name, _)| name);
+        (!name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b)))
+        .then_some((name, field))
+    });
+    let Some(mut fields) = fields.collect::<Option<Vec<_>>>() else {
+        return Cow::Borrowed(bare);
+    };
+    if fields.len() < 2 {
+        return Cow::Borrowed(bare);
+    }
+    fields.sort_by_key(|&(name, _)| name);
+    let query = fields
+        .into_iter()
+        .map(|(_, field)| field)
+        .collect::<Vec<_>>()
+        .join("&");
+    Cow::Owned(format!("{address}?{query}"))
 }
 
 /// The text inside a base64-encoded list, or `None` when it is not one.
@@ -256,6 +318,30 @@ mod tests {
         "vless://11111111-2222-3333-4444-555555555555@a.example:443?encryption=none#one";
     const TWO: &str =
         "vless://11111111-2222-3333-4444-555555555555@b.example:443?encryption=none#two";
+
+    #[test]
+    fn changed_favorites_require_an_unambiguous_match() {
+        let old = "socks://a.example:1080?x=1&y=2#Old";
+        let new = "socks://a.example:1080?y=2&x=1#New";
+        let another = "socks://a.example:1080?x=1&y=2#Another";
+        assert_eq!(
+            favorite_link_changes(&[old], &[new.into()]).get(old),
+            Some(&new)
+        );
+        for (before, after) in [
+            (vec![old, another], vec![new]),
+            (vec![old], vec![new, another]),
+            (vec![old], vec![old, new]),
+            (vec![old], vec!["socks://a.example:1080?x=3&y=2#Old"]),
+            (
+                vec!["socks://a.example:1080?x=1&x=2#Old"],
+                vec!["socks://a.example:1080?x=2&x=1#Old"],
+            ),
+        ] {
+            let after: Vec<_> = after.into_iter().map(str::to_owned).collect();
+            assert!(favorite_link_changes(&before, &after).is_empty());
+        }
+    }
 
     #[test]
     fn a_base64_list_and_a_plain_one_read_the_same() {
