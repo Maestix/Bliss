@@ -819,6 +819,25 @@ pub fn apply_subscription(
         .filter(|s| s.group == group)
         .map(|s| s.link.clone())
         .collect();
+    let subscription = &mut profile.subscriptions[at];
+    // The provider's title, unless the window gave it a name of its own.
+    if let Some(title) = fetched.title.as_ref().filter(|_| !subscription.renamed) {
+        subscription.name = title.clone();
+    }
+    if fetched.usage.is_some() {
+        subscription.usage = fetched.usage;
+    }
+    subscription.updated = Some(now);
+    // A metadata-only refresh must leave the original rows and stars intact.
+    if before == fetched.links.links {
+        return Ok(Refreshed {
+            name: subscription.name.clone(),
+            servers: before.len(),
+            added: 0,
+            removed: 0,
+            skipped: fetched.links.foreign + fetched.links.broken,
+        });
+    }
     // Everything before the first of them is not theirs, so after they are
     // taken out this is still where they began.
     let place = profile.servers.iter().position(|s| s.group == group);
@@ -880,15 +899,6 @@ pub fn apply_subscription(
             .count(),
     };
 
-    let subscription = &mut profile.subscriptions[at];
-    // The provider's title, unless the window gave it a name of its own.
-    if let Some(title) = fetched.title.as_ref().filter(|_| !subscription.renamed) {
-        subscription.name = title.clone();
-    }
-    if fetched.usage.is_some() {
-        subscription.usage = fetched.usage;
-    }
-    subscription.updated = Some(now);
     let result = refreshed(subscription.name.clone());
 
     let place = place.unwrap_or(profile.servers.len());
@@ -1382,6 +1392,32 @@ mod tests {
         assert_eq!(links(&profile), [SECOND]);
         assert!(delete_server(&mut profile, FIRST).is_err(), "gone already");
         assert_eq!(links(&profile), [SECOND]);
+    }
+
+    #[test]
+    fn favorite_survives_repeated_refreshes_and_rotating_parameters() {
+        let mut profile = Profile::default();
+        let sub = add_subscription(&mut profile, "https://sub.example/list", 1).unwrap();
+        let city = "socks://a.example:1080?x=1#City".to_owned();
+        let other = "socks://a.example:1080?x=1#Other".to_owned();
+        let mut links = [city, other];
+        apply_subscription(&mut profile, &sub.id, &fetched(&links, None), 1).unwrap();
+        profile.servers[0].favorite = true;
+        for time in 2..=6 {
+            if time == 4 {
+                links.reverse();
+                links[1] = "socks://a.example:1080?x=2#City".into();
+            }
+            apply_subscription(&mut profile, &sub.id, &fetched(&links, None), time).unwrap();
+            assert_eq!(profile.servers.len(), 2);
+            for entry in &profile.servers {
+                assert_eq!(
+                    entry.favorite,
+                    entry.link.ends_with("#City"),
+                    "refresh {time}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -1837,7 +1837,13 @@ impl Engine {
                 let kept = self.profile.servers.len() - old_links.len();
                 let room = MAX_PROFILE_SERVERS.saturating_sub(kept);
                 let count = fetched.links.links.len().min(room);
-                let changes: HashMap<_, _> = if self.settings.favorites.is_empty() {
+                // Keep the original rows, including their positions among other groups.
+                let unchanged = old_links.iter().copied().eq(fetched
+                    .links
+                    .links
+                    .iter()
+                    .map(String::as_str));
+                let changes: HashMap<_, _> = if unchanged || self.settings.favorites.is_empty() {
                     HashMap::new()
                 } else {
                     let accepted: HashSet<_> = fetched.links.links[..count]
@@ -1850,28 +1856,25 @@ impl Engine {
                         .map(|(old, new)| (bliss_proto::link_key(old), bliss_proto::link_key(new)))
                         .collect()
                 };
-                self.profile
-                    .servers
-                    .retain(|entry| entry.group.as_deref() != Some(id.as_str()));
                 // Said, not dropped in silence: a provider's new servers in a
                 // form bliss cannot read would otherwise never be missed.
                 let skipped = fetched.links.foreign + fetched.links.broken;
                 tracing::info!("subscription {name}: {count} server(s), {skipped} unreadable");
-                self.profile
-                    .servers
-                    .extend(
-                        fetched
-                            .links
-                            .links
-                            .into_iter()
-                            .take(room)
-                            .map(|link| ServerEntry {
+                if !unchanged {
+                    self.profile
+                        .servers
+                        .retain(|entry| entry.group.as_deref() != Some(id.as_str()));
+                    self.profile
+                        .servers
+                        .extend(fetched.links.links.into_iter().take(room).map(|link| {
+                            ServerEntry {
                                 link,
                                 name: None,
                                 group: Some(id.clone()),
                                 favorite: false,
-                            }),
-                    );
+                            }
+                        }));
+                }
                 if let Some(was) = was
                     && !self.profile.servers.iter().any(|e| e.link == was)
                 {
@@ -3819,6 +3822,8 @@ mod tests {
         for fresh in [
             "socks://127.0.0.1:1?x=1&y=2#City",
             "socks://127.0.0.1:1?y=2&x=1#City",
+            "socks://127.0.0.1:1?x=3&y=2#City",
+            "socks://127.0.0.2:1?x=3&y=2#City",
         ] {
             let dir = std::env::temp_dir().join(format!(
                 "bliss-star-audit-{}-{}",

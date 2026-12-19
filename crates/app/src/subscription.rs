@@ -72,33 +72,70 @@ pub fn links_in(text: &str) -> Links {
 }
 
 /// Changed links that still identify the same server in a refreshed group.
-/// Exact links keep their own stars. A changed link must match exactly one
-/// entry in each list, ignoring its display name and query field order.
+/// Reserve exact links first. Providers can rotate credentials, transport
+/// parameters and even addresses without changing the displayed server.
+/// Count collisions in both complete lists, including unstarred rows.
 pub(crate) fn favorite_link_changes<'a>(
     old: &[&'a str],
     new: &'a [String],
 ) -> HashMap<&'a str, &'a str> {
-    fn unique<'a>(links: impl Iterator<Item = &'a str>) -> HashMap<Cow<'a, str>, Option<&'a str>> {
-        let mut matches = HashMap::new();
+    type Index<'a> = HashMap<Cow<'a, str>, Option<&'a str>>;
+    fn indexes<'a>(links: impl Iterator<Item = &'a str>) -> [Index<'a>; 3] {
+        let mut indexes = [Index::new(), Index::new(), Index::new()];
         for link in links {
-            matches
-                .entry(favorite_identity(link))
-                .and_modify(|entry| *entry = None)
-                .or_insert(Some(link));
+            let mut add = |level: usize, key| {
+                indexes[level]
+                    .entry(key)
+                    .and_modify(|v| *v = None)
+                    .or_insert(Some(link));
+            };
+            add(0, favorite_identity(link));
+            if let Ok(server) = link.parse::<ServerConfig>() {
+                let scheme = link
+                    .split_once("://")
+                    .unwrap_or_default()
+                    .0
+                    .to_ascii_lowercase();
+                add(
+                    1,
+                    Cow::Owned(format!(
+                        "{scheme}://{}:{}#{}",
+                        server.address, server.port, server.tag
+                    )),
+                );
+                if !server.tag.trim().is_empty() {
+                    add(2, Cow::Owned(format!("{scheme}#{}", server.tag)));
+                }
+            }
         }
-        matches
+        indexes
     }
 
-    let exact: HashSet<_> = new.iter().map(String::as_str).collect();
-    let new_by_identity = unique(new.iter().map(String::as_str));
-    unique(old.iter().copied())
-        .into_iter()
-        .filter_map(|(identity, old_link)| {
-            let old_link = old_link?;
-            let new_link = new_by_identity.get(&identity).copied().flatten()?;
-            (!exact.contains(old_link)).then_some((old_link, new_link))
-        })
-        .collect()
+    let present: HashSet<_> = new.iter().map(String::as_str).collect();
+    let mut claimed: HashSet<_> = old
+        .iter()
+        .copied()
+        .filter(|link| present.contains(link))
+        .collect();
+    let mut changes = HashMap::new();
+    if claimed.len() == old.len() || claimed.len() == new.len() {
+        return changes;
+    }
+    let before = indexes(old.iter().copied());
+    let after = indexes(new.iter().map(String::as_str));
+    for (before, after) in before.into_iter().zip(after) {
+        for (identity, source) in before {
+            if let Some(source) = source
+                && !present.contains(source)
+                && !changes.contains_key(source)
+                && let Some(&Some(target)) = after.get(&identity)
+                && claimed.insert(target)
+            {
+                changes.insert(source, target);
+            }
+        }
+    }
+    changes
 }
 
 /// Keep every connection parameter and keep the order of repeated fields.
@@ -332,11 +369,12 @@ mod tests {
             (vec![old, another], vec![new]),
             (vec![old], vec![new, another]),
             (vec![old], vec![old, new]),
-            (vec![old], vec!["socks://a.example:1080?x=3&y=2#Old"]),
+            (vec![old], vec!["socks://a.example:1080?x=3&y=2#Different"]),
             (
-                vec!["socks://a.example:1080?x=1&x=2#Old"],
-                vec!["socks://a.example:1080?x=2&x=1#Old"],
+                vec![old],
+                vec!["socks://b.example:1080#Old", "socks://c.example:1080#Old"],
             ),
+            (vec![old, another], vec![another]),
         ] {
             let after: Vec<_> = after.into_iter().map(str::to_owned).collect();
             assert!(favorite_link_changes(&before, &after).is_empty());
