@@ -243,7 +243,8 @@ fun App(
                     AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") { t ->
                         when (t) {
                             Tab.Home -> Home(frame, heart = heart, openServer = { sheet = Sheet.Server },
-                                openTraffic = { traffic = true }, c = c, add = { sheet = Sheet.Add() })
+                                openTraffic = { traffic = true }, c = c, add = { sheet = Sheet.Add() },
+                                openUpdate = { tab = Tab.Settings })
                             Tab.Servers -> savedTabs.SaveableStateProvider("servers") {
                                 Servers(frame, c = c, add = { sheet = Sheet.Add() },
                                     menu = { sheet = Sheet.ServerMenu(it) }, group = { sheet = Sheet.Group(it) })

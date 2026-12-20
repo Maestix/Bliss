@@ -1652,7 +1652,7 @@ fn App() -> Element {
                     match screen() {
                         Screen::Connection => rsx! {
                             div { key: "{key}", class: "screen", style: SCREEN,
-                                Connection { frame: frame.clone(), tab }
+                                Connection { frame: frame.clone(), tab, screen }
                             }
                         },
                         Screen::Servers => rsx! {
@@ -1976,11 +1976,12 @@ fn Sidebar(screen: Signal<Screen>, frame: Frame) -> Element {
                 }
                 // bliss's own version, and the way to a new one.
                 if let Some(offer) = frame.update.offer.clone() {
-                    span {
+                    button {
                         class: "rail-update",
                         title: "Bliss {env!(\"CARGO_PKG_VERSION\")} — открыть настройки",
                         onclick: move |_| screen.set(Screen::Settings),
-                        "Доступна {offer.version}"
+                        crate::icons::Refresh { size: 15, color: "currentColor" }
+                        "Обновление {offer.version}"
                     }
                 } else {
                     span { style: "font-size:12.5px;color:var(--color-neutral-600)",
@@ -2042,8 +2043,73 @@ fn nav_tint(active: bool, enabled: bool) -> &'static str {
 
 // --- screen: connection ---------------------------------------------------
 
+static HIDDEN_UPDATE: GlobalSignal<String> = Signal::global(|| {
+    crate::work_dir()
+        .ok()
+        .and_then(|dir| std::fs::read_to_string(dir.join("hidden-update")).ok())
+        .unwrap_or_default()
+});
+
+fn notice_title(
+    version: &str,
+    hidden: &str,
+    phase: &crate::engine::UpdatePhase,
+) -> Option<&'static str> {
+    use crate::engine::UpdatePhase;
+    if version.trim().is_empty() || version == hidden {
+        return None;
+    }
+    Some(match phase {
+        UpdatePhase::Downloading(..) => "Загрузка обновления",
+        UpdatePhase::Ready(_) => "Обновление скачано",
+        UpdatePhase::Failed(_) => "Не удалось обновить Bliss",
+        _ => "Доступно обновление",
+    })
+}
+
 #[component]
-fn Connection(frame: Frame, tab: Signal<Tab>) -> Element {
+fn UpdateNotice(
+    version: String,
+    size: u64,
+    phase: crate::engine::UpdatePhase,
+    screen: Signal<Screen>,
+) -> Element {
+    let Some(title) = notice_title(&version, &HIDDEN_UPDATE.read(), &phase) else {
+        return rsx! {};
+    };
+    let size = if size > 0 {
+        format!(" · {}", bytes(size))
+    } else {
+        String::new()
+    };
+    rsx! {
+        div { class: "update-notice", role: "status",
+            crate::icons::Refresh { size: 20, color: ACCENT }
+            div { style: "flex:1;min-width:0;display:flex;flex-direction:column;gap:2px",
+                strong { "{title}" }
+                span { "Bliss {version}{size}" }
+            }
+            button { class: "update-link", onclick: move |_| screen.set(Screen::Settings),
+                "К обновлению"
+            }
+            button { class: "update-hide", title: "Скрыть до следующей версии",
+                aria_label: "Скрыть до следующей версии",
+                onclick: move |_| {
+                    *HIDDEN_UPDATE.write() = version.clone();
+                    if let Ok(dir) = crate::work_dir()
+                        && let Err(err) = std::fs::write(dir.join("hidden-update"), &version)
+                    {
+                        tracing::warn!("update notice: {err}");
+                    }
+                },
+                crate::icons::Close { size: 16, color: "currentColor" }
+            }
+        }
+    }
+}
+
+#[component]
+fn Connection(frame: Frame, tab: Signal<Tab>, screen: Signal<Screen>) -> Element {
     let reason = frame.error.clone().unwrap_or_default();
 
     rsx! {
@@ -2062,6 +2128,10 @@ fn Connection(frame: Frame, tab: Signal<Tab>) -> Element {
                 AddServerCard { frame: frame.clone() }
             } else {
                 StatusCards { frame: frame.clone() }
+            }
+
+            if let Some(offer) = frame.update.offer.as_ref() {
+                UpdateNotice { version: offer.version.clone(), size: offer.size, phase: frame.update.phase.clone(), screen }
             }
 
             // The reason a start failed. The engine has always carried it in the
@@ -4805,6 +4875,20 @@ fn monotone_segments(points: &[(f64, f64)]) -> Vec<[(f64, f64); 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dismissing_an_update_only_hides_that_version() {
+        use crate::engine::UpdatePhase;
+        assert_eq!(notice_title("1.2.3", "1.2.3", &UpdatePhase::Idle), None);
+        assert_eq!(
+            notice_title("1.2.4", "1.2.3", &UpdatePhase::Idle),
+            Some("Доступно обновление")
+        );
+        assert_eq!(
+            notice_title("1.2.4", "", &UpdatePhase::Downloading(1, 2)),
+            Some("Загрузка обновления")
+        );
+    }
 
     /// The frames Windows chooses between, and the ones `icon_side` asks for.
     /// Most converters write one 256 px frame, and then every window icon is
@@ -8492,6 +8576,14 @@ fn Settings(frame: Frame) -> Element {
     });
     let prefs = LOOK();
     let startup = frame.startup.clone();
+    let update_card = || {
+        rsx! {
+            UpdateCard {
+                update: frame.update.clone(),
+                engine_busy: matches!(frame.engine_setup, crate::engine::EngineSetup::Installing { .. }),
+            }
+        }
+    };
     let (on, minimized) = (startup.on, startup.minimized);
     const NOTE: &str = "padding:2px 0 4px 29px;font-size:12.5px;line-height:1.45;color:#cbbaf4";
 
@@ -8506,6 +8598,9 @@ fn Settings(frame: Frame) -> Element {
             div {
                 style: "{SCROLL_COLUMN};\
                         display:flex;flex-direction:column;gap:12px",
+                if frame.update.offer.is_some() {
+                    {update_card()}
+                }
                 div {
                     style: "flex:none;display:flex;flex-direction:column;gap:4px;padding:16px;\
                             background-color:var(--color-surface);border-radius:12px;\
@@ -8622,9 +8717,8 @@ fn Settings(frame: Frame) -> Element {
                         }
                     }
                 }
-                UpdateCard {
-                    update: frame.update.clone(),
-                    engine_busy: matches!(frame.engine_setup, crate::engine::EngineSetup::Installing { .. }),
+                if frame.update.offer.is_none() {
+                    {update_card()}
                 }
                 GeoCard { geo: frame.geo.clone() }
                 VpnCard { vpn: frame.vpn.clone() }

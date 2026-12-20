@@ -4,6 +4,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class MobileViewsTest {
+    @Test fun updateNoticeIsHiddenOnlyForTheDismissedRelease() {
+        val update = UpdateView(version = "1.2.3")
+        assertEquals(null, UpdateView().noticeTitle(null))
+        assertEquals(null, update.noticeTitle("1.2.3"))
+        assertEquals("Доступно обновление", update.noticeTitle("1.2.2"))
+        assertEquals("Обновление скачано", update.copy(phase = "ready").noticeTitle(null))
+        assertEquals("Загрузка обновления", update.copy(phase = "downloading").noticeTitle(null))
+    }
+
     private val servers = listOf(
         ServerRow("a", "🇫🇷 Paris", "", "", "a.example", null, "ok", 1, "down"),
         ServerRow("b", "🇦🇹 Wien", "", "", "b.example", null, "ok", 9, "ok", 35, true),

@@ -503,8 +503,24 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
 
 /* «Доступна 0.5.21» under the engine in the rail: the way to the settings'
    update card, in the accent, as a quiet button is. */
-.rail-update { font-size: 12.5px; color: var(--color-accent-300); cursor: pointer; }
-.rail-update:hover { color: #ee82c4; }
+.update-notice {
+  flex: none; display: flex; align-items: center; gap: 12px;
+  padding: 9px 10px 9px 16px; border-radius: 12px;
+  background: linear-gradient(110deg, var(--glow), transparent), var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--ring-glow);
+}
+.update-notice strong { font-size: 15px; color: var(--color-accent-300); }
+.update-notice span { font-size: 13px; color: var(--color-neutral-300); }
+.rail-update, .update-link, .update-hide {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  padding: 7px 10px; border: 0; border-radius: 8px;
+  background: var(--color-accent); color: var(--color-bg);
+}
+.rail-update { margin-top: 3px; font-size: 12.5px; padding-inline: 4px; }
+.update-hide { background: transparent; color: var(--color-text); padding: 8px; }
+.update-hide:hover { background: var(--glow); }
+.rail-update:hover, .update-link:hover { filter: brightness(1.1); box-shadow: 0 0 14px var(--glow); }
 
 .preset-chip.on {
   color: #ee82c4; background-color: rgba(238, 130, 196, .14);

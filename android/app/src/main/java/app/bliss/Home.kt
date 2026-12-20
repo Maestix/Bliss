@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -33,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,6 +45,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,8 +53,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 @Composable
-fun Home(frame: Frame, heart: () -> Unit, openServer: () -> Unit, openTraffic: () -> Unit, c: Commands, add: () -> Unit) {
-    Box(Modifier.fillMaxSize()) {
+fun Home(frame: Frame, heart: () -> Unit, openServer: () -> Unit, openTraffic: () -> Unit, c: Commands, add: () -> Unit,
+         openUpdate: () -> Unit = {}) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         // The sky: the desktop's night scene, full width, faded into the
         // ground at both ends so it has no edge (docs/android-design.md).
         if (C.palette == Palette.Bliss) Image(
@@ -63,7 +68,8 @@ fun Home(frame: Frame, heart: () -> Unit, openServer: () -> Unit, openTraffic: (
                 ))
             },
         )
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 14.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
+            .statusBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 14.dp)) {
             Row(Modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
                 CatMark(frame.state)
                 Spacer(Modifier.size(10.dp))
@@ -75,6 +81,7 @@ fun Home(frame: Frame, heart: () -> Unit, openServer: () -> Unit, openTraffic: (
                         modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(C.Tint).padding(horizontal = 12.dp, vertical = 6.dp))
                 }
             }
+            UpdateNotice(frame.update, openUpdate)
             TrafficCard(frame, openTraffic)
             val protection = currentProtection(frame.state)
             val context = androidx.compose.ui.platform.LocalContext.current
@@ -143,6 +150,42 @@ fun Home(frame: Frame, heart: () -> Unit, openServer: () -> Unit, openTraffic: (
 
             Spacer(Modifier.weight(0.35f))
             ServerCard(frame, openServer)
+        }
+    }
+}
+
+internal fun UpdateView.noticeTitle(hidden: String?): String? = when {
+    version.isNullOrBlank() || version == hidden -> null
+    phase == "ready" -> "Обновление скачано"
+    phase == "downloading" -> "Загрузка обновления"
+    phase == "failed" -> "Не удалось обновить Bliss"
+    else -> "Доступно обновление"
+}
+
+@Composable
+private fun UpdateNotice(update: UpdateView, open: () -> Unit) {
+    val version = update.version ?: return
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("appearance", 0) }
+    var hidden by remember(prefs) { mutableStateOf(prefs.getString("hidden_update", null)) }
+    val title = update.noticeTitle(hidden) ?: return
+    val size = if (update.size > 0) " · ${bytes(update.size)}" else ""
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(S.tile).background(C.Surface)
+        .border(1.dp, C.Accent.copy(alpha = .55f), S.tile).padding(end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).clickable(onClickLabel = "Перейти к обновлению", onClick = open)
+            .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Ico(Icons.Refresh, C.Accent, 20.dp)
+            Spacer(Modifier.size(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = T.body.copy(color = C.Accent, fontWeight = FontWeight.Bold))
+                Text("Bliss $version$size", style = T.small.copy(color = C.N300))
+            }
+            Ico(Icons.Right, C.Accent, 16.dp)
+        }
+        IconBtn(Icons.Close, C.N300, "Скрыть до следующей версии") {
+            hidden = version
+            prefs.edit().putString("hidden_update", version).apply()
         }
     }
 }

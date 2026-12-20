@@ -51,6 +51,7 @@ fun Settings(frame: Frame, c: Commands, openTraffic: () -> Unit, openNetwork: (S
     ) {
         Text("Настройки", style = T.title, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp))
 
+        if (frame.update.version != null) UpdateCard(frame.update, c)
         Section("Оформление") {
             for (pair in Palette.entries.chunked(2)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -70,7 +71,7 @@ fun Settings(frame: Frame, c: Commands, openTraffic: () -> Unit, openNetwork: (S
             }
         }
         NetworksCard(frame, openNetwork)
-        UpdateCard(frame.update, c)
+        if (frame.update.version == null) UpdateCard(frame.update, c)
         EngineCard(frame.engine, frame.engineUpdate, c)
         GeoCard(frame.geo, c)
         Section("Kill Switch") {
