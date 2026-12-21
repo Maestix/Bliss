@@ -645,6 +645,7 @@ pub enum Command {
     /// Have Windows start this bliss at sign-in, minimized or not, or stop.
     Startup {
         on: bool,
+        admin: bool,
         minimized: bool,
     },
     /// Put bliss in the application menu, or take it out (Linux).
@@ -2212,9 +2213,9 @@ async fn drive(
                             reveal(std::path::Path::new(&release.page));
                         }
                     }
-                    Command::Startup { on, minimized } => {
+                    Command::Startup { on, admin, minimized } => {
                         match exe.as_deref() {
-                            Ok(path) => match crate::startup::set(&startup_keys, path, on, minimized) {
+                            Ok(path) => match crate::startup::set(&startup_keys, path, on, admin, minimized) {
                                 Ok(()) => tracing::info!(
                                     "startup: {}",
                                     match (on, minimized) {

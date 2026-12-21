@@ -8584,7 +8584,7 @@ fn Settings(frame: Frame) -> Element {
             }
         }
     };
-    let (on, minimized) = (startup.on, startup.minimized);
+    let (on, minimized, admin) = (startup.on, startup.minimized, startup.admin);
     const NOTE: &str = "padding:2px 0 4px 29px;font-size:12.5px;line-height:1.45;color:#cbbaf4";
 
     rsx! {
@@ -8624,7 +8624,7 @@ fn Settings(frame: Frame) -> Element {
                         },
                         onclick: {
                             let controller = controller.clone();
-                            move |_| controller.send(Command::Startup { on: !on, minimized })
+                            move |_| controller.send(Command::Startup { admin, on: !on, minimized })
                         },
                     }
                     // Only for an entry that exists: the flag is part of it.
@@ -8634,8 +8634,22 @@ fn Settings(frame: Frame) -> Element {
                         title: "Запускать свёрнутым в трей",
                         onclick: {
                             let controller = controller.clone();
-                            move |_| controller.send(Command::Startup { on: true, minimized: !minimized })
+                            move |_| controller.send(Command::Startup { admin, on: true, minimized: !minimized })
                         },
+                    }
+                    if cfg!(windows) {
+                        CheckRow {
+                            checked: on && admin,
+                            enabled: on,
+                            title: "Запрашивать права администратора при входе",
+                            onclick: {
+                                let controller = controller.clone();
+                                move |_| controller.send(Command::Startup { on: true, minimized, admin: !admin })
+                            },
+                        }
+                        if on && admin {
+                            span { style: NOTE, "Для TUN и Kill Switch. При каждом входе Windows запросит подтверждение. Если отменить, Bliss не запустится." }
+                        }
                     }
                     // Linux: an entry in the application menu, which is also
                     // where a Wayland desktop takes the window's icon from.
@@ -8674,7 +8688,7 @@ fn Settings(frame: Frame) -> Element {
                                 enabled: true,
                                 onclick: {
                                     let controller = controller.clone();
-                                    move |_| controller.send(Command::Startup { on: true, minimized })
+                                    move |_| controller.send(Command::Startup { admin, on: true, minimized })
                                 },
                                 icon: rsx! { crate::icons::Check { size: 15, color: ACCENT } },
                             }

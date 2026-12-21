@@ -55,6 +55,9 @@ struct Cli {
     /// at sign-in and the settings ask for a minimized window.
     #[arg(long)]
     minimized: bool,
+    #[cfg(windows)]
+    #[arg(long, hide = true, conflicts_with = "after_update")]
+    startup_admin: bool,
     /// Started by the version before it, which has just put this one in
     /// its place: wait for it to let go of the window (`updates.rs`).
     #[arg(long, hide = true)]
@@ -197,6 +200,15 @@ fn main() -> Result<()> {
     }
 
     let parsed = Cli::parse();
+    // Even if consent is refused, recover a stale proxy from the last session.
+    // Do not take the single-window claim before handing off to the child.
+    #[cfg(windows)]
+    if parsed.startup_admin && parsed.command.is_none() && !bliss_tun::elevated() {
+        return startup::request_admin(parsed.minimized)
+            .wrap_err("Не удалось запустить Bliss с правами администратора")
+            .inspect_err(report_to_user);
+    }
+
     match parsed.command {
         // No subcommand is the product: the window. The CLI is for setting it
         // up and for looking under the hood.
@@ -1116,7 +1128,12 @@ fn webkit_environment() {
 /// time the user signed in. `--after-update` is the window too, started by
 /// the version an update replaced, which has no console to give it.
 fn wants_console(mut args: impl Iterator<Item = std::ffi::OsString>) -> bool {
-    args.any(|arg| !matches!(arg.to_str(), Some(startup::MINIMIZED | AFTER_UPDATE)))
+    args.any(|arg| {
+        !matches!(
+            arg.to_str(),
+            Some(startup::MINIMIZED | startup::ADMIN | AFTER_UPDATE)
+        )
+    })
 }
 
 /// The flag the version an update replaced starts the new one with
@@ -1360,5 +1377,24 @@ mod tests {
     fn the_minimized_flag_reaches_the_window() {
         let cli = Cli::try_parse_from(["bliss", "--minimized"]).expect("parses");
         assert!(cli.minimized && cli.command.is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn admin_startup_is_a_window_launch() {
+        let flags = [startup::MINIMIZED, startup::ADMIN];
+        assert!(!wants_console(
+            flags.into_iter().map(std::ffi::OsString::from)
+        ));
+        let cli = Cli::try_parse_from(["bliss", flags[0], flags[1]]).unwrap();
+        assert!(cli.startup_admin && cli.minimized && cli.command.is_none());
+        let normal = Cli::try_parse_from(["bliss", startup::ADMIN]).unwrap();
+        assert!(normal.startup_admin && !normal.minimized);
+        assert!(Cli::try_parse_from(["bliss", startup::ADMIN, AFTER_UPDATE]).is_err());
+        assert!(
+            !Cli::try_parse_from(["bliss", startup::MINIMIZED])
+                .unwrap()
+                .startup_admin
+        );
     }
 }

@@ -5,6 +5,40 @@
 
 /// The argument for a window that opens minimized; see `main.rs`.
 pub const MINIMIZED: &str = "--minimized";
+pub const ADMIN: &str = "--startup-admin";
+
+/// Ask for consent before taking the window claim.
+/// Only forward the tray preference, never the elevation request itself.
+#[cfg(windows)]
+pub fn request_admin(minimized: bool) -> std::io::Result<()> {
+    use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR, w};
+    let exe = HSTRING::from(std::env::current_exe()?.as_os_str());
+    let args = HSTRING::from(if minimized { MINIMIZED } else { "" });
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        // The launcher exits immediately and has no message loop.
+        fMask: SEE_MASK_NOASYNC,
+        lpVerb: w!("runas"),
+        lpFile: PCWSTR(exe.as_ptr()),
+        lpParameters: PCWSTR(args.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    // SAFETY: both terminated strings live through the synchronous call.
+    match unsafe { ShellExecuteExW(&mut info) } {
+        Err(e)
+            if e.code()
+                == windows::core::HRESULT::from_win32(
+                    windows::Win32::Foundation::ERROR_CANCELLED.0,
+                ) =>
+        {
+            Ok(())
+        }
+        result => result.map_err(std::io::Error::from),
+    }
+}
 
 /// The program an entry should start: this one. An AppImage runs from a
 /// mount that is gone the moment it ends, under a name that changes every
@@ -26,6 +60,8 @@ pub struct Startup {
     pub on: bool,
     /// And its window opens minimized.
     pub minimized: bool,
+    /// Ask Windows for consent before opening the window at sign-in.
+    pub admin: bool,
     /// The entry starts a program other than this one, by its path: another
     /// copy of bliss, typically, a build moved or copied since.
     pub elsewhere: Option<String>,
@@ -41,8 +77,7 @@ pub struct Startup {
 
 /// Windows: the value `bliss` under the user's Run key: this executable's
 /// path in quotes, and `--minimized` for a window that opens minimized. A Run
-/// value rather than the scheduled task the plan first named: the window needs
-/// no elevation — stage 2 moves what does into a service — the value needs no
+/// value may request UAC at sign-in with --startup-admin. It needs no
 /// rights to write, and it is what Task Manager's startup list shows and lets
 /// the user switch off. That switch lives in `StartupApproved\Run`, and an entry
 /// switched off there does not start, so it reads as off here too; turning it
@@ -91,18 +126,22 @@ mod run_key {
     }
 
     /// The value written for `exe`.
-    pub fn command_line(exe: &Path, minimized: bool) -> String {
+    pub fn command_line(exe: &Path, minimized: bool, admin: bool) -> String {
         let mut line = format!("\"{}\"", exe.display());
         if minimized {
             line.push(' ');
             line.push_str(MINIMIZED);
+        }
+        if admin {
+            line.push(' ');
+            line.push_str(super::ADMIN);
         }
         line
     }
 
     /// The program an entry starts, and whether it asks for a minimized window. A
     /// path with spaces comes quoted; one written by hand may not be.
-    fn parse(line: &str) -> Option<(String, bool)> {
+    fn parse(line: &str) -> Option<(String, bool, bool)> {
         let line = line.trim();
         let (program, rest) = match line.strip_prefix('"') {
             Some(quoted) => quoted.split_once('"')?,
@@ -112,7 +151,11 @@ mod run_key {
             return None;
         }
         let minimized = rest.split_whitespace().any(|arg| arg == MINIMIZED);
-        Some((program.to_owned(), minimized))
+        Some((
+            program.to_owned(),
+            minimized,
+            rest.split_whitespace().any(|arg| arg == super::ADMIN),
+        ))
     }
 
     /// Whether `program` names `exe`. Windows paths ignore case.
@@ -132,10 +175,12 @@ mod run_key {
             return Startup::default();
         };
         let off = approved.is_some_and(switched_off);
-        let (program, minimized) = parse(entry).unwrap_or_else(|| (entry.to_owned(), false));
+        let (program, minimized, admin) =
+            parse(entry).unwrap_or_else(|| (entry.to_owned(), false, false));
         Startup {
             on: !off,
             minimized,
+            admin,
             elsewhere: (!same_program(&program, exe)).then_some(program),
             switched_off: off,
             problem: None,
@@ -160,9 +205,15 @@ mod run_key {
     /// Put bliss among the programs Windows starts, minimized or not, or take it
     /// out. Turning it on also clears a switch Task Manager left off, or the entry
     /// would be written and still never start.
-    pub fn set(keys: &Keys, exe: &Path, on: bool, minimized: bool) -> Result<(), String> {
+    pub fn set(
+        keys: &Keys,
+        exe: &Path,
+        on: bool,
+        admin: bool,
+        minimized: bool,
+    ) -> Result<(), String> {
         if on {
-            imp::write_string(&keys.run, NAME, &command_line(exe, minimized))
+            imp::write_string(&keys.run, NAME, &command_line(exe, minimized, admin))
         } else {
             imp::delete_value(&keys.run, NAME)
         }
@@ -367,20 +418,23 @@ mod run_key {
         #[test]
         fn the_command_line_quotes_the_path_and_reads_back() {
             let exe = Path::new(EXE);
-            assert_eq!(command_line(exe, false), format!("\"{EXE}\""));
-            assert_eq!(command_line(exe, true), format!("\"{EXE}\" --minimized"));
+            assert_eq!(command_line(exe, false, false), format!("\"{EXE}\""));
             assert_eq!(
-                parse(&command_line(exe, true)),
-                Some((EXE.to_owned(), true))
+                command_line(exe, true, false),
+                format!("\"{EXE}\" --minimized")
             );
             assert_eq!(
-                parse(&command_line(exe, false)),
-                Some((EXE.to_owned(), false))
+                parse(&command_line(exe, true, false)),
+                Some((EXE.to_owned(), true, false))
+            );
+            assert_eq!(
+                parse(&command_line(exe, false, false)),
+                Some((EXE.to_owned(), false, false))
             );
             // Written by hand without quotes: the first word is the program.
             assert_eq!(
                 parse(r"C:\bliss\bliss.exe --minimized"),
-                Some((r"C:\bliss\bliss.exe".to_owned(), true))
+                Some((r"C:\bliss\bliss.exe".to_owned(), true, false))
             );
             assert_eq!(parse("\"\""), None);
         }
@@ -391,7 +445,7 @@ mod run_key {
         #[test]
         fn an_entry_task_manager_switched_off_reads_as_off() {
             let exe = Path::new(EXE);
-            let line = command_line(exe, true);
+            let line = command_line(exe, true, false);
             let on = describe(
                 Some(&line),
                 Some(&[2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
@@ -417,6 +471,7 @@ mod run_key {
                 Some(&command_line(
                     Path::new(r"c:\users\test user\desktop\BLISS.EXE"),
                     false,
+                    false,
                 )),
                 None,
                 exe,
@@ -439,13 +494,21 @@ mod run_key {
             let exe = Path::new(EXE);
 
             assert_eq!(read(&keys, exe), Startup::default(), "nothing there yet");
-            set(&keys, exe, true, false).expect("on");
+            set(&keys, exe, true, false, false).expect("on");
             assert_eq!(
                 imp::read_string(&keys.run, NAME).expect("reads"),
-                Some(command_line(exe, false))
+                Some(command_line(exe, false, false))
             );
-            set(&keys, exe, true, true).expect("minimized");
+            set(&keys, exe, true, false, true).expect("minimized");
+            for minimized in [true, false] {
+                set(&keys, exe, true, true, minimized).unwrap();
+                let saved = read(&keys, exe);
+                assert!(saved.on && saved.admin);
+                assert_eq!(saved.minimized, minimized);
+            }
+            set(&keys, exe, true, false, true).unwrap();
             let now = read(&keys, exe);
+            assert!(!now.admin);
             assert!(
                 now.on && now.minimized && now.elsewhere.is_none(),
                 "{now:?}"
@@ -454,7 +517,7 @@ mod run_key {
             imp::write_binary(&keys.approved, NAME, &[3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
                 .expect("switched off");
             assert!(read(&keys, exe).switched_off);
-            set(&keys, exe, true, true).expect("on again");
+            set(&keys, exe, true, false, true).expect("on again");
             assert_eq!(
                 imp::read_binary(&keys.approved, NAME).expect("reads"),
                 None,
@@ -462,9 +525,9 @@ mod run_key {
             );
             assert!(read(&keys, exe).on);
 
-            set(&keys, exe, false, false).expect("off");
+            set(&keys, exe, false, false, false).expect("off");
             assert_eq!(read(&keys, exe), Startup::default());
-            set(&keys, exe, false, false).expect("off twice is still off, not an error");
+            set(&keys, exe, false, false, false).expect("off twice is still off, not an error");
             imp::delete_tree(base);
         }
     }
@@ -629,6 +692,7 @@ mod xdg {
         Startup {
             on: !off,
             minimized,
+            admin: false,
             // Linux paths are compared as they are written: case matters.
             elsewhere: (Path::new(&program) != exe).then_some(program),
             switched_off: off,
@@ -714,7 +778,13 @@ mod xdg {
     /// Put bliss among the programs the session starts, minimized or not, or
     /// take it out. Turning it on writes the entry whole, so a switch the
     /// desktop left off goes with the old one.
-    pub fn set(keys: &Keys, exe: &Path, on: bool, minimized: bool) -> Result<(), String> {
+    pub fn set(
+        keys: &Keys,
+        exe: &Path,
+        on: bool,
+        _admin: bool,
+        minimized: bool,
+    ) -> Result<(), String> {
         if !on {
             return match std::fs::remove_file(&keys.file) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
@@ -855,8 +925,8 @@ mod xdg {
                 ..Startup::default()
             };
             assert_eq!(read(&keys, exe), nothing, "nothing there yet");
-            set(&keys, exe, true, false).expect("on");
-            set(&keys, exe, true, true).expect("minimized");
+            set(&keys, exe, true, false, false).expect("on");
+            set(&keys, exe, true, false, true).expect("minimized");
             let now = read(&keys, exe);
             assert!(
                 now.on && now.minimized && now.elsewhere.is_none(),
@@ -866,15 +936,15 @@ mod xdg {
             let text = std::fs::read_to_string(&keys.file).expect("written");
             std::fs::write(&keys.file, format!("{text}Hidden=true\n")).expect("switched off");
             assert!(read(&keys, exe).switched_off);
-            set(&keys, exe, true, true).expect("on again");
+            set(&keys, exe, true, false, true).expect("on again");
             assert!(
                 read(&keys, exe).on,
                 "turning it on clears the desktop's switch"
             );
 
-            set(&keys, exe, false, false).expect("off");
+            set(&keys, exe, false, false, false).expect("off");
             assert_eq!(read(&keys, exe), nothing);
-            set(&keys, exe, false, false).expect("off twice is still off, not an error");
+            set(&keys, exe, false, false, false).expect("off twice is still off, not an error");
             let left: Vec<_> = std::fs::read_dir(&dir).expect("the folder").collect();
             assert!(left.is_empty(), "nothing left behind: {left:?}");
             let _ = std::fs::remove_dir_all(&dir);
@@ -907,7 +977,13 @@ mod elsewhere {
         }
     }
 
-    pub fn set(_keys: &Keys, _exe: &Path, _on: bool, _minimized: bool) -> Result<(), String> {
+    pub fn set(
+        _keys: &Keys,
+        _exe: &Path,
+        _on: bool,
+        _admin: bool,
+        _minimized: bool,
+    ) -> Result<(), String> {
         Err("автозапуск на этой системе не поддерживается".to_owned())
     }
 }

@@ -279,8 +279,8 @@ cargo build -p bliss         # target/debug/bliss.exe
   `REQUEST_INSTALL_PACKAGES`, and «Разрешить установку» opens Android's
   page for unknown sources when bliss lacks it. The same signing key
   (above) is what lets it install over. Installing ends the tunnel's
-  process too. The rail shows «Доступна X» under the engine, which leads
-  to the settings' card. Seen in a window under Xvfb on Linux: the card,
+  process too. The rail shows «Обновление X» under the engine. Both home
+  screens show a dismissible notice linking to settings. Seen in a window under Xvfb on Linux: the card,
   a refusal in words with GitHub out of reach, and an offer from a list
   served locally (`BLISS_RELEASES` names another list, for probes). Not
   run: a real download from GitHub (the container's HTTP client cannot
@@ -1052,7 +1052,10 @@ These cost the most time on this project. None of them announce themselves.
 
 - **The entry is a Run value, not a scheduled task** (`startup.rs`): `bliss`
   under HKCU `Software\Microsoft\Windows\CurrentVersion\Run`, the executable's
-  path in quotes, then `--minimized` when bliss should start in the tray. The
+  path in quotes, then `--minimized` when bliss should start in the tray.
+  On Windows the optional `--startup-admin` asks for UAC consent at sign-in
+  after proxy recovery. Cancellation stops startup. The elevated child
+  receives only the tray flag, so it cannot request elevation again. The
   plan named Task Scheduler; the window needs no elevation, the value needs no
   rights, and the Run key is the list Task Manager shows. The settings screen
   writes it on a click, never on launch.
