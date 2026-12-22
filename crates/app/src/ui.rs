@@ -8307,39 +8307,50 @@ fn SubscriptionCard(row: crate::engine::SubscriptionRow) -> Element {
                 }
             }
             div { style: "flex:none;margin-left:auto;display:flex;align-items:center;gap:4px",
-                Button {
-                    label: if row.fetching { "Загружаю…" } else { "Обновить" },
-                    enabled: !row.fetching,
-                    onclick: refresh,
-                    icon: rsx! { crate::icons::Refresh { size: 15, color: ACCENT } },
-                }
-                span { style: "width:6px" }
-                IconButton {
-                    title: "Изменить название или адрес",
-                    enabled: true,
-                    onclick: edit,
-                    icon: rsx! { crate::icons::Pencil { size: 15, color: MUTED } },
-                }
-                IconButton {
-                    title: "Скопировать адрес подписки",
-                    enabled: true,
-                    onclick: copy,
-                    icon: rsx! { crate::icons::Copy { size: 15, color: MUTED } },
-                }
-                IconButton {
-                    title: "Поделиться: адрес и QR-код для телефона",
-                    enabled: true,
-                    onclick: {
-                        let controller = controller.clone();
-                        let id = row.id.clone();
-                        move |_| controller.send(Command::GroupCard(id.clone()))
-                    },
-                    icon: rsx! { crate::icons::Share { size: 15, color: MUTED } },
-                }
-                // A bin like every other list's; the first click arms it and
-                // says so beside it, the second deletes.
-                if armed() {
-                    span { style: "font-size:13px;color:#f2a7ad;white-space:nowrap", "точно удалить?" }
+                // Keep the toolbar's intrinsic size so confirming never wraps the
+                // actions onto another line or moves the bin under the pointer.
+                div { style: "position:relative",
+                    div {
+                        style: "display:flex;align-items:center;gap:4px",
+                        class: if armed() { "sub-actions-hidden" } else { "" },
+                        Button {
+                            label: if row.fetching { "Загружаю…" } else { "Обновить" },
+                            enabled: !row.fetching,
+                            onclick: refresh,
+                            icon: rsx! { crate::icons::Refresh { size: 15, color: ACCENT } },
+                        }
+                        span { style: "width:6px" }
+                        IconButton {
+                            title: "Изменить название или адрес",
+                            enabled: true,
+                            onclick: edit,
+                            icon: rsx! { crate::icons::Pencil { size: 15, color: MUTED } },
+                        }
+                        IconButton {
+                            title: "Скопировать адрес подписки",
+                            enabled: true,
+                            onclick: copy,
+                            icon: rsx! { crate::icons::Copy { size: 15, color: MUTED } },
+                        }
+                        IconButton {
+                            title: "Поделиться: адрес и QR-код для телефона",
+                            enabled: true,
+                            onclick: {
+                                let controller = controller.clone();
+                                let id = row.id.clone();
+                                move |_| controller.send(Command::GroupCard(id.clone()))
+                            },
+                            icon: rsx! { crate::icons::Share { size: 15, color: MUTED } },
+                        }
+                    }
+                    if armed() {
+                        div { style: "position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;gap:14px;white-space:nowrap",
+                            button { class: "quiet-act", style: "background-color:transparent;border:0;font-family:inherit",
+                                onclick: move |_| armed.set(false), "Отмена"
+                            }
+                            span { style: "font-size:13px;color:{BAD}", "Точно удалить?" }
+                        }
+                    }
                 }
                 IconButton {
                     title: if armed() {

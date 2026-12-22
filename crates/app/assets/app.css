@@ -493,6 +493,7 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
 
 /* A second way to do something (`QuietButton`): accent text and its icon,
    no frame, a tint on hover. A row keeps one framed button. */
+.sub-actions-hidden { visibility: hidden; }
 .quiet-act {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 7px;
   border-radius: 4px; font-size: 13px; white-space: nowrap; cursor: pointer;
