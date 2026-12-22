@@ -4836,6 +4836,16 @@ fn publish(
         // click. Read from what is actually held rather than set at each of
         // those places, so the screen cannot say "carrying" over nothing.
         f.tun.carrying = running.is_some_and(|r| r.tun.is_some());
+        #[cfg(windows)]
+        if running
+            .and_then(|r| r.tun.as_ref())
+            .is_some_and(bliss_tun::Tun::stopped)
+        {
+            f.tun.carrying = false;
+            f.tun.problem.get_or_insert_with(|| {
+                "TUN перестал передавать трафик. Переподключитесь к серверу.".into()
+            });
+        }
 
         // A fixed-length ring: the chart shows the recent past and the vector
         // never grows, which is the rule for anything that ticks forever.

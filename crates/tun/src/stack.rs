@@ -422,19 +422,30 @@ async fn resolve(target: &Target) -> io::Result<SocketAddr> {
 /// device and offers no way to write a packet of another protocol.
 struct Ended<D> {
     device: D,
-    ended: bool,
+    stopped: Option<tokio::sync::oneshot::Sender<io::Error>>,
+    #[cfg(windows)]
+    retry: Option<Pin<Box<tokio::time::Sleep>>>,
     answers: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
     waiting: Option<Vec<u8>>,
 }
 
 impl<D> Ended<D> {
-    fn new(device: D, answers: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>) -> Self {
-        Self {
-            device,
-            ended: false,
-            answers,
-            waiting: None,
-        }
+    fn new(
+        device: D,
+        answers: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+    ) -> (Self, tokio::sync::oneshot::Receiver<io::Error>) {
+        let (stopped, reason) = tokio::sync::oneshot::channel();
+        (
+            Self {
+                device,
+                stopped: Some(stopped),
+                #[cfg(windows)]
+                retry: None,
+                answers,
+                waiting: None,
+            },
+            reason,
+        )
     }
 }
 
@@ -469,7 +480,7 @@ impl<D: AsyncRead + AsyncWrite + Unpin> AsyncRead for Ended<D> {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        if self.ended {
+        if self.stopped.is_none() {
             return Poll::Pending;
         }
         self.answer(cx);
@@ -477,13 +488,18 @@ impl<D: AsyncRead + AsyncWrite + Unpin> AsyncRead for Ended<D> {
         let room = buf.remaining();
         match Pin::new(&mut self.device).poll_read(cx, buf) {
             Poll::Ready(Ok(())) if room > 0 && buf.filled().len() == before => {
-                self.ended = true;
-                tracing::info!("tun: the adapter has no more packets");
+                if let Some(tx) = self.stopped.take() {
+                    let _ = tx.send(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "TUN adapter closed",
+                    ));
+                }
                 Poll::Pending
             }
             Poll::Ready(Err(e)) => {
-                self.ended = true;
-                tracing::warn!("tun: the adapter could not be read: {e}");
+                if let Some(tx) = self.stopped.take() {
+                    let _ = tx.send(e);
+                }
                 Poll::Pending
             }
             other => other,
@@ -497,7 +513,39 @@ impl<D: AsyncWrite + Unpin> AsyncWrite for Ended<D> {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.device).poll_write(cx, buf)
+        #[cfg(not(windows))]
+        return Pin::new(&mut self.device).poll_write(cx, buf);
+        #[cfg(windows)]
+        {
+            use windows::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
+            // ipstack exits on a single write error. A full Wintun ring is
+            // temporary. Retry once, then bound the stall to one packet.
+            let retried = self.retry.is_some();
+            if let Some(delay) = self.retry.as_mut()
+                && delay.as_mut().poll(cx).is_pending()
+            {
+                return Poll::Pending;
+            }
+            let result = Pin::new(&mut self.device).poll_write(cx, buf);
+            if result.is_pending() {
+                return result;
+            }
+            self.retry = None;
+            if matches!(&result, Poll::Ready(Err(e)) if e.raw_os_error() == Some(ERROR_BUFFER_OVERFLOW.0 as i32))
+            {
+                if retried {
+                    tracing::debug!("tun: Wintun ring still full, dropped one packet");
+                    return Poll::Ready(Ok(buf.len()));
+                }
+                let mut delay = Box::pin(tokio::time::sleep(Duration::from_millis(1)));
+                if delay.as_mut().poll(cx).is_ready() {
+                    cx.waker().wake_by_ref();
+                }
+                self.retry = Some(delay);
+                return Poll::Pending;
+            }
+            result
+        }
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -525,9 +573,14 @@ where
 
     let (answers, answered) = tokio::sync::mpsc::unbounded_channel();
     let _ = carrying.answers.set(answers);
-    let mut stack = IpStack::new(config, Ended::new(packets, answered));
+    let (device, mut stopped) = Ended::new(packets, answered);
+    let mut stack = IpStack::new(config, device);
     loop {
-        let stream = match stack.accept().await {
+        let accepted = tokio::select! {
+            reason = &mut stopped => return Err(reason.unwrap_or_else(|_| io::Error::other("TUN packet worker stopped"))),
+            accepted = stack.accept() => accepted,
+        };
+        let stream = match accepted {
             Ok(stream) => stream,
             // The stack only stops when the session does, which is bliss
             // shutting the adapter down.
@@ -1031,6 +1084,35 @@ async fn bind_direct(
     Ok(Box::new(Direct { socket }))
 }
 
+/// Give a stalled handshake one fresh source port on the same interface.
+/// No application bytes have been sent yet. Dropping the losing future
+/// closes its socket; an early refusal never starts a second attempt.
+#[cfg(windows)]
+async fn web_handshake<T, F: Future<Output = io::Result<T>>>(
+    dial: impl Fn() -> F,
+    delay: Duration,
+) -> io::Result<T> {
+    let first = dial();
+    tokio::pin!(first);
+    tokio::select! {
+        biased;
+        result = &mut first => return result,
+        _ = tokio::time::sleep(delay) => {}
+    }
+    let second = dial();
+    tokio::pin!(second);
+    tokio::select! {
+        result = &mut first => match result {
+            Ok(value) => Ok(value),
+            Err(_) => second.await,
+        },
+        result = &mut second => match result {
+            Ok(value) => Ok(value),
+            Err(_) => first.await,
+        },
+    }
+}
+
 /// Dial past the tunnel, for a connection the rules sent direct.
 ///
 /// The same dial the SOCKS inbound makes, with one addition: the socket is
@@ -1040,7 +1122,7 @@ async fn dial_direct(
     address: std::net::SocketAddr,
     gateway: Gateway,
 ) -> io::Result<bliss_core::BoxedStream> {
-    let dial = async {
+    let connect = || async {
         let socket = match address {
             std::net::SocketAddr::V4(_) => TcpSocket::new_v4()?,
             std::net::SocketAddr::V6(_) => TcpSocket::new_v6()?,
@@ -1051,6 +1133,13 @@ async fn dial_direct(
         Ok::<_, io::Error>(stream)
     };
 
+    let dial = async {
+        #[cfg(windows)]
+        if SNIFFED_PORTS.contains(&address.port()) {
+            return web_handshake(connect, Duration::from_millis(1500)).await;
+        }
+        connect().await
+    };
     match tokio::time::timeout(bliss_core::DIAL_TIMEOUT, dial).await {
         Ok(Ok(stream)) => Ok(Box::new(stream) as bliss_core::BoxedStream),
         Ok(Err(e)) => Err(e),
@@ -1071,6 +1160,52 @@ mod tests {
     use bliss_core::{EngineInfo, Router, SocksOutbound, Tracker};
 
     use super::*;
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn direct_web_dial_only_retries_a_stalled_handshake() {
+        for stalled in [None, Some(0), Some(1)] {
+            let calls = AtomicUsize::new(0);
+            let dial = || {
+                let n = calls.fetch_add(1, Ordering::Relaxed);
+                async move {
+                    if stalled == Some(n) {
+                        return std::future::pending().await;
+                    }
+                    if stalled == Some(1) {
+                        tokio::time::sleep(Duration::from_millis(25)).await;
+                    }
+                    Ok(n)
+                }
+            };
+            let result = tokio::time::timeout(
+                Duration::from_secs(1),
+                web_handshake(dial, Duration::from_millis(1)),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(result, usize::from(stalled == Some(0)));
+            assert_eq!(
+                calls.load(Ordering::Relaxed),
+                if stalled.is_some() { 2 } else { 1 }
+            );
+        }
+        let calls = AtomicUsize::new(0);
+        let refused = web_handshake(
+            || {
+                calls.fetch_add(1, Ordering::Relaxed);
+                std::future::ready(Err::<(), _>(io::ErrorKind::ConnectionRefused.into()))
+            },
+            Duration::ZERO,
+        )
+        .await;
+        assert_eq!(
+            refused.unwrap_err().kind(),
+            io::ErrorKind::ConnectionRefused
+        );
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+    }
 
     /// A system that never answers whose a connection is must not hold the
     /// connection: on Android 0.2.0 every one waited for good.
@@ -1137,6 +1272,7 @@ mod tests {
     /// answered at once with nothing.
     struct ShutDown {
         reads: Arc<AtomicUsize>,
+        writes: std::collections::VecDeque<i32>,
     }
 
     impl AsyncRead for ShutDown {
@@ -1152,10 +1288,13 @@ mod tests {
 
     impl AsyncWrite for ShutDown {
         fn poll_write(
-            self: Pin<&mut Self>,
+            mut self: Pin<&mut Self>,
             _cx: &mut Context<'_>,
             buf: &[u8],
         ) -> Poll<io::Result<usize>> {
+            if let Some(code) = self.writes.pop_front() {
+                return Poll::Ready(Err(io::Error::from_raw_os_error(code)));
+            }
             Poll::Ready(Ok(buf.len()))
         }
 
@@ -1165,6 +1304,29 @@ mod tests {
 
         fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
             Poll::Ready(Ok(()))
+        }
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_full_ring_does_not_end_the_packet_worker() {
+        use windows::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
+        let full = ERROR_BUFFER_OVERFLOW.0 as i32;
+        for errors in [vec![full], vec![full, full]] {
+            let device = ShutDown {
+                reads: Arc::default(),
+                writes: errors.into(),
+            };
+            let (_tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            let (mut device, _reason) = Ended::new(device, rx);
+            device.write_all(b"first").await.unwrap();
+            assert!(device.device.writes.is_empty());
+            device.write_all(b"second").await.unwrap();
+            device.device.writes.push_back(6);
+            assert_eq!(
+                device.write_all(b"third").await.unwrap_err().raw_os_error(),
+                Some(6)
+            );
         }
     }
 
@@ -1182,10 +1344,17 @@ mod tests {
             .expect("a runtime");
         let device = ShutDown {
             reads: Arc::clone(&reads),
+            writes: Default::default(),
         };
         runtime.block_on(async {
             let (_answers, answered) = tokio::sync::mpsc::unbounded_channel();
-            let stack = IpStack::new(IpStackConfig::default(), Ended::new(device, answered));
+            let (device, stopped) = Ended::new(device, answered);
+            let stack = IpStack::new(IpStackConfig::default(), device);
+            let reason = tokio::time::timeout(Duration::from_secs(2), stopped)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(reason.kind(), io::ErrorKind::UnexpectedEof);
             tokio::time::sleep(Duration::from_millis(100)).await;
             drop(stack);
             tokio::time::sleep(Duration::from_millis(100)).await;

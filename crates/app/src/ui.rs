@@ -2139,6 +2139,9 @@ fn Connection(frame: Frame, tab: Signal<Tab>, screen: Signal<Screen>) -> Element
             // saying "Ошибка" and nothing else — the explanation existed only in
             // the log, which is one screen away and not where anyone looks first.
             // Under the cards, which then stay where they always are.
+            if frame.tun.on && !frame.tun.carrying && let Some(problem) = frame.tun.problem.clone() {
+                div { style: "padding:8px;color:#f2a7ad;font-size:14px", "{problem}" }
+            }
             if frame.blocked {
                 div { style: "padding:12px;color:#f2a7ad;font-size:14px",
                     "Kill Switch заблокировал интернет. Подключитесь к серверу или выключите защиту в настройках."
