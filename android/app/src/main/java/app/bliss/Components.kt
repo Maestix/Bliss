@@ -309,8 +309,9 @@ fun RowScope.Grow() = Box(Modifier.weight(1f))
 /** Ping: three bands, not a gradient (the desktop's `ping_tone`). */
 fun pingColor(row: ServerRow): Color = when (row.ping) {
     "ok" -> when {
-        (row.ms ?: 0) < 120 -> C.Good
-        (row.ms ?: 0) < 300 -> C.Violet300
+        row.ms == null -> C.N500
+        row.ms < 120 -> C.Good
+        row.ms < 300 -> C.Violet300
         else -> C.N400
     }
     "down" -> C.BlockText
@@ -318,7 +319,7 @@ fun pingColor(row: ServerRow): Color = when (row.ping) {
 }
 
 fun pingText(row: ServerRow): String = when (row.ping) {
-    "ok" -> "${row.ms} мс"
+    "ok" -> row.ms?.let { "$it мс" } ?: "—"
     "down" -> "нет"
     "udp" -> "UDP"
     "probing" -> "…"
@@ -331,8 +332,9 @@ fun pingText(row: ServerRow): String = when (row.ping) {
  */
 fun checkColor(row: ServerRow): Color = when (row.check) {
     "ok" -> when {
-        (row.checkMs ?: 0) < 500 -> C.Good
-        (row.checkMs ?: 0) < 1500 -> C.Violet300
+        row.checkMs == null -> C.Good
+        row.checkMs < 500 -> C.Good
+        row.checkMs < 1500 -> C.Violet300
         else -> C.N400
     }
     "down" -> C.BlockText
@@ -340,10 +342,16 @@ fun checkColor(row: ServerRow): Color = when (row.check) {
 }
 
 fun checkText(row: ServerRow): String = when (row.check) {
-    "ok" -> "${row.checkMs} мс"
+    "ok" -> row.checkMs?.let { "$it мс" } ?: "доступен"
     "down" -> "нет доступа"
     "probing" -> "проверка…"
     else -> ""
+}
+
+internal fun serverStatus(row: ServerRow): String = when {
+    row.check == "ok" && row.checkMs != null -> "Доступ · ${checkText(row)}"
+    row.check == "unknown" -> pingText(row)
+    else -> checkText(row).ifEmpty { pingText(row) }
 }
 
 /** The download rate over the last seconds: a line and a soft fill; flat and dim while off. */

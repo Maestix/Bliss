@@ -7,14 +7,31 @@ thread_local! {
 
 pub fn lookup(name: &str) -> Option<String> {
     ICONS.with_borrow_mut(|cache| {
-        if cache.len() >= 256 {
-            cache.clear();
+        if let Some(hit) = cache.get(name) {
+            return hit.clone();
         }
-        cache
-            .entry(name.to_owned())
-            .or_insert_with(|| icon(name).map(|png| super::data_url("image/png", &png)))
-            .clone()
+        if cache.len() >= 256 {
+            // A new label should not invalidate every visible process icon.
+            if let Some(key) = cache.keys().next().cloned() {
+                cache.remove(&key);
+            }
+        }
+        let url = icon(name).map(|png| super::data_url("image/png", &png));
+        cache.insert(name.to_owned(), url.clone());
+        url
     })
+}
+
+#[test]
+fn a_full_cache_still_serves_hits() {
+    ICONS.with_borrow_mut(|cache| {
+        cache.clear();
+        for i in 0..256 {
+            cache.insert(format!("test-{i}"), Some("cached".into()));
+        }
+    });
+    assert_eq!(lookup("test-0").as_deref(), Some("cached"));
+    ICONS.with_borrow_mut(|cache| cache.clear());
 }
 
 #[cfg(target_os = "linux")]
@@ -41,13 +58,15 @@ fn icon(name: &str) -> Option<Vec<u8>> {
         return None;
     }
     let path = windows::core::HSTRING::from(path);
-    let mut info = BITMAPINFO::default();
-    info.bmiHeader = BITMAPINFOHEADER {
-        biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-        biWidth: 32,
-        biHeight: -32,
-        biPlanes: 1,
-        biBitCount: 32,
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: 32,
+            biHeight: -32,
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let mut pixels = [0u8; 4096];
@@ -83,10 +102,11 @@ fn icon(name: &str) -> Option<Vec<u8>> {
         }
         let _ = DestroyIcon(handle);
     }
-    if !pixels.chunks_exact(4).any(|p| p[3] != 0) {
+    let (rgba, _) = pixels.as_chunks_mut::<4>();
+    if !rgba.iter().any(|p| p[3] != 0) {
         return None;
     }
-    for p in pixels.chunks_exact_mut(4) {
+    for p in rgba {
         p.swap(0, 2);
     }
     use image::ImageEncoder;

@@ -908,16 +908,27 @@ impl Engine {
                 }
             }
             Cmd::Checked(link, ms) => {
-                self.checking.remove(&link);
-                self.checks.insert(link, ms);
+                if self.checking.remove(&link) {
+                    self.checks.insert(link, ms);
+                }
             }
             Cmd::Version(version) => self.version = Some(version),
             Cmd::Pinged(results) => {
                 self.probing = false;
-                self.pinged_at = Some(Instant::now());
-                for (link, ms) in results {
-                    self.pings.insert(link, ms);
+                self.pings = results.into_iter().collect();
+                self.prune_measurements();
+                // A refresh during a sweep could not start another sweep.
+                // Do not pick a server from an incomplete or obsolete list.
+                if self
+                    .profile
+                    .servers
+                    .iter()
+                    .any(|s| !self.pings.contains_key(&s.link))
+                {
+                    self.ping_all();
+                    return;
                 }
+                self.pinged_at = Some(Instant::now());
                 if let Some(fd) = self.pending.take() {
                     self.connect(fd);
                 }
@@ -1245,7 +1256,7 @@ impl Engine {
 
     // --- the tunnel ---------------------------------------------------------
 
-    fn current(&self) -> Option<(usize, ServerConfig)> {
+    fn current_index(&self) -> Option<usize> {
         let wanted = self.selected.as_deref();
         let by_link = wanted.and_then(|link| {
             self.profile
@@ -1254,7 +1265,12 @@ impl Engine {
                 .position(|entry| entry.link == link)
         });
         let index = by_link.or_else(|| self.servers.iter().position(Option::is_some))?;
-        self.servers[index].clone().map(|server| (index, server))
+        self.servers.get(index)?.as_ref().map(|_| index)
+    }
+
+    fn current(&self) -> Option<(usize, ServerConfig)> {
+        let index = self.current_index()?;
+        Some((index, self.servers[index].clone()?))
     }
 
     fn connect(&mut self, fd: OwnedFd) {
@@ -1358,8 +1374,8 @@ impl Engine {
 
     /// The link of the server a start or switch would go through now.
     fn current_link(&self) -> Option<String> {
-        self.current()
-            .map(|(index, _)| self.profile.servers[index].link.clone())
+        self.current_index()
+            .map(|index| self.profile.servers[index].link.clone())
     }
 
     /// A server chosen while the tunnel was starting or switching: switch
@@ -1443,7 +1459,7 @@ impl Engine {
         self.epoch += 1;
         self.state = State::Failed;
         self.error = Some(why);
-        let current = self.current().map(|(index, _)| index);
+        let current = self.current_index();
         self.suggest = self
             .profile
             .servers
@@ -1558,7 +1574,7 @@ impl Engine {
     /// failing over goes through `auto_pick` alone.
     fn auto_pick_keeping(&self) -> Option<usize> {
         let best = self.auto_pick()?;
-        let Some((current, _)) = self.current() else {
+        let Some(current) = self.current_index() else {
             return Some(best);
         };
         match (self.auto_rank(current), self.auto_rank(best)) {
@@ -1646,7 +1662,23 @@ impl Engine {
 
     // --- servers and subscriptions ------------------------------------------
 
+    fn prune_measurements(&mut self) {
+        let live: HashSet<_> = self
+            .profile
+            .servers
+            .iter()
+            .map(|s| s.link.as_str())
+            .collect();
+        self.pings.retain(|link, _| live.contains(link.as_str()));
+        self.checks.retain(|link, _| live.contains(link.as_str()));
+        self.checking.retain(|link| live.contains(link.as_str()));
+        if self.pings.len() != live.len() {
+            self.pinged_at = None;
+        }
+    }
+
     fn reparse(&mut self) {
+        self.prune_measurements();
         self.servers = self
             .profile
             .servers
@@ -3138,7 +3170,7 @@ impl Engine {
     }
 
     fn publish(&mut self) {
-        let current = self.current().map(|(index, _)| index);
+        let current = self.current_index();
         let (up_total, down_total, opened) = {
             let (up, down, opened) = self.tracker.totals();
             let (up0, down0, opened0) = self.session;
@@ -3148,6 +3180,7 @@ impl Engine {
                 opened.saturating_sub(opened0),
             )
         };
+        let favorites: HashSet<_> = self.settings.favorites.iter().map(String::as_str).collect();
         let servers = self
             .profile
             .servers
@@ -3179,8 +3212,10 @@ impl Engine {
                     (false, None, true) => ("probing", None),
                     (false, None, false) => ("unknown", None),
                 };
+                let check = self.checks.get(&entry.link);
                 ServerRow {
-                    key: key.clone(),
+                    favorite: favorites.contains(key.as_str()),
+                    key,
                     name,
                     kind: kind_,
                     detail,
@@ -3191,14 +3226,13 @@ impl Engine {
                     check: if self.checking.contains(&entry.link) {
                         "probing"
                     } else {
-                        match self.checks.get(&entry.link) {
+                        match check {
                             Some(Some(_)) => "ok",
                             Some(None) => "down",
                             None => "unknown",
                         }
                     },
-                    check_ms: self.checks.get(&entry.link).copied().flatten(),
-                    favorite: self.settings.favorites.contains(&key),
+                    check_ms: check.copied().flatten(),
                 }
             })
             .collect();
@@ -3238,9 +3272,8 @@ impl Engine {
             // table's own order. Reversed, the screen showed the 200 oldest
             // of the closed ones and never a live connection.
             self.tracker
-                .table()
+                .table_limit(200)
                 .into_iter()
-                .take(200)
                 .map(|row| ConnRow {
                     target: row.target,
                     app: row.process,
@@ -3816,6 +3849,45 @@ async fn handshake(host: &str, port: u16) -> Option<u32> {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[tokio::test]
+    async fn a_refresh_during_a_sweep_discards_obsolete_measurements() {
+        let dir = std::env::temp_dir().join(format!("bliss-sweep-{}", std::process::id()));
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (frames, _view) = watch::channel(Frame::default());
+        let mut engine = Engine::load(
+            Paths {
+                files: dir.clone(),
+                libs: dir.clone(),
+                socket: dir.join("s"),
+            },
+            tx.downgrade(),
+            frames,
+        );
+        let old = "socks://127.0.0.1:1#Old";
+        let fresh = "socks://127.0.0.1:2#New";
+        engine.import(old);
+        engine.checking.insert(old.into());
+        engine.checks.insert(old.into(), Some(8));
+        engine.pings.insert(old.into(), Some(9));
+        engine.delete(0);
+        engine.import(fresh);
+        engine.obey(Cmd::Checked(old.into(), Some(10)));
+        assert!(engine.checks.is_empty() && engine.checking.is_empty());
+        assert!(engine.pings.is_empty());
+        for _ in 0..2 {
+            let result = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(matches!(result, Cmd::Pinged(_)));
+            engine.obey(result);
+        }
+        assert!(!engine.probing && engine.pinged_at.is_some());
+        assert_eq!(engine.pings.len(), 1);
+        assert!(engine.pings.contains_key(fresh));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[tokio::test]
     async fn a_subscription_refresh_keeps_the_star_under_an_equivalent_link() {

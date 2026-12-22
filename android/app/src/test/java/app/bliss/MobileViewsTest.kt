@@ -19,6 +19,21 @@ class MobileViewsTest {
         ServerRow("c", "Berlin", "", "", "c.example", null, "ok", 50, "ok", 12),
     )
 
+    @Test fun groupedFavoritesKeepIndicesAndCountOnce() {
+        val sections = ServerSections(servers.mapIndexed { i, s -> if (i == 0) s else s.copy(group = "a") })
+        assertEquals(2, sections.counts["a"])
+        assertEquals(1, sections.favorites.single().index)
+        assertEquals(2, sections.rows["a"]!!.single().index)
+        assertEquals(0, sections.rows[null]!!.single().index)
+    }
+
+    @Test fun statusDoesNotInventMissingTimingsOrRepeatAccess() {
+        assertEquals("нет доступа", serverStatus(servers.first()))
+        assertEquals("Доступ · 35 мс", serverStatus(servers[1]))
+        assertEquals("доступен", serverStatus(servers[1].copy(checkMs = null)))
+        assertEquals("—", pingText(servers.first().copy(ms = null)))
+    }
+
     @Test fun heartbeatHasTwoPeaksAndAQuietLoopBoundary() {
         val beats = (0..1000).map { heartPulse(it / 1000f) }
         assertEquals(listOf(75, 245), (1..999).filter { beats[it] > beats[it - 1] && beats[it] > beats[it + 1] })

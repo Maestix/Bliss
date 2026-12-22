@@ -575,8 +575,17 @@ where
     let _ = carrying.answers.set(answers);
     let (device, mut stopped) = Ended::new(packets, answered);
     let mut stack = IpStack::new(config, device);
+    // A flow belongs to this adapter. Dropping the stack on a switch must
+    // cancel its pending dials and relays, including stalled direct sockets.
+    let mut flows = tokio::task::JoinSet::new();
     loop {
         let accepted = tokio::select! {
+            Some(result) = flows.join_next(), if !flows.is_empty() => {
+                if let Err(e) = result {
+                    tracing::warn!("tun: flow task stopped: {e}");
+                }
+                continue;
+            }
             reason = &mut stopped => return Err(reason.unwrap_or_else(|_| io::Error::other("TUN packet worker stopped"))),
             accepted = stack.accept() => accepted,
         };
@@ -590,7 +599,7 @@ where
         match stream {
             IpStackStream::Tcp(tcp) => {
                 let carrying = Arc::clone(&carrying);
-                tokio::spawn(async move {
+                flows.spawn(async move {
                     let target = tcp.peer_addr();
                     if let Err(e) = carry(tcp, carrying).await {
                         tracing::debug!("tun: {target} — {e}");
@@ -599,7 +608,7 @@ where
             }
             IpStackStream::Udp(udp) => {
                 let carrying = Arc::clone(&carrying);
-                tokio::spawn(async move {
+                flows.spawn(async move {
                     let target = udp.peer_addr();
                     if let Err(e) = carry_datagrams(udp, carrying).await {
                         tracing::debug!("tun: udp {target} — {e}");
@@ -729,6 +738,7 @@ async fn carry(mut client: IpStackTcpStream, carrying: Arc<Carrying>) -> io::Res
         .tracker
         .open(target, route, decision.rule, process.clone());
     let id = conn.id;
+    let _guard = serving.tracker.close_on_drop(id);
     tracing::debug!(
         "tun #{id} {} via {route} ({}) — {}",
         conn.target,
@@ -740,7 +750,6 @@ async fn carry(mut client: IpStackTcpStream, carrying: Arc<Carrying>) -> io::Res
 
     let relayed = relay(&mut client, upstream, Arc::clone(&conn));
     let carried = carrying.until_rerouted(relayed, &conn, seen, false).await;
-    serving.tracker.close(id);
     match carried {
         Carried::Ended(result) => result,
         // Said to the program: a stream merely dropped tells it nothing, and
@@ -869,6 +878,7 @@ async fn carry_datagrams(client: IpStackUdpStream, carrying: Arc<Carrying>) -> i
         .tracker
         .open(target, route, decision.rule, process.clone());
     let id = conn.id;
+    let _guard = serving.tracker.close_on_drop(id);
     tracing::debug!(
         "tun #{id} udp {} via {route} ({}) — {}",
         conn.target,
@@ -882,7 +892,6 @@ async fn carry_datagrams(client: IpStackUdpStream, carrying: Arc<Carrying>) -> i
     }
     let relayed = bliss_core::relay_datagrams(client, upstream, Arc::clone(&conn));
     let carried = carrying.until_rerouted(relayed, &conn, None, true).await;
-    serving.tracker.close(id);
     match carried {
         Carried::Ended(result) => result,
         // A flow has nothing to close: its next datagram starts a new one.

@@ -10,7 +10,7 @@
 //! through our relay, we know the host, the route, the rule that chose it and
 //! the traffic in both directions.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
@@ -95,7 +95,7 @@ pub struct Snapshot {
 #[derive(Debug, Default)]
 pub struct Tracker {
     next_id: AtomicU64,
-    active: RwLock<HashMap<ConnectionId, Arc<Connection>>>,
+    active: RwLock<BTreeMap<ConnectionId, Arc<Connection>>>,
     recent: RwLock<VecDeque<Snapshot>>,
     totals: Totals,
     // Only the phone opts into retaining package totals after history eviction.
@@ -174,6 +174,19 @@ impl Tracker {
         conn
     }
 
+    /// Keep this guard in the relay task so cancellation and early I/O errors
+    /// both retire the row before the task releases its tracker.
+    #[must_use]
+    pub fn close_on_drop(&self, id: ConnectionId) -> impl Drop + '_ {
+        struct Guard<'a>(&'a Tracker, ConnectionId);
+        impl Drop for Guard<'_> {
+            fn drop(&mut self) {
+                self.0.close(self.1);
+            }
+        }
+        Guard(self, id)
+    }
+
     /// Move a connection into the recent list, evicting the oldest if full.
     pub fn close(&self, id: ConnectionId) {
         let mut active = self.active.write().expect("tracker lock");
@@ -183,8 +196,7 @@ impl Tracker {
         if let Some(apps) = &self.closed_by_app {
             add_app(&mut apps.write().expect("app lock"), &conn);
         }
-        drop(active);
-
+        // Keep the active lock across the handoff to both totals and history.
         self.totals.up.fetch_add(conn.up(), Ordering::Relaxed);
         self.totals.down.fetch_add(conn.down(), Ordering::Relaxed);
 
@@ -193,6 +205,7 @@ impl Tracker {
             recent.pop_front();
         }
         recent.push_back(snapshot(&conn, Some(jiff::Timestamp::now())));
+        drop(active);
     }
 
     // `active()` and `recent()` used to be separate readers, and every caller
@@ -211,12 +224,16 @@ impl Tracker {
     /// Lock order is active then recent, the same order `close` acquires them
     /// in, so the two can never wedge against each other.
     pub fn table(&self) -> Vec<Snapshot> {
+        self.table_limit(usize::MAX)
+    }
+
+    /// Limit before formatting targets and cloning strings for small screens.
+    pub fn table_limit(&self, limit: usize) -> Vec<Snapshot> {
         let active = self.active.read().expect("tracker lock");
         let recent = self.recent.read().expect("tracker lock");
-
-        let mut rows: Vec<Snapshot> = active.values().map(|c| snapshot(c, None)).collect();
-        rows.sort_by_key(|c| std::cmp::Reverse(c.id));
-        rows.extend(recent.iter().rev().cloned());
+        let mut rows = Vec::with_capacity(limit.min(active.len() + recent.len()));
+        rows.extend(active.values().rev().take(limit).map(|c| snapshot(c, None)));
+        rows.extend(recent.iter().rev().take(limit - rows.len()).cloned());
         rows
     }
 
@@ -231,10 +248,8 @@ impl Tracker {
 
     /// Bytes over the whole session, closed connections included.
     pub fn totals(&self) -> (u64, u64, u64) {
-        let live: (u64, u64) = self
-            .active
-            .read()
-            .expect("tracker lock")
+        let active = self.active.read().expect("tracker lock");
+        let live: (u64, u64) = active
             .values()
             .fold((0, 0), |(u, d), c| (u + c.up(), d + c.down()));
         (
@@ -262,6 +277,38 @@ fn snapshot(c: &Connection, closed_at: Option<jiff::Timestamp>) -> Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cancelled_relay_retires_its_row_and_bytes() {
+        let tracker = Arc::new(Tracker::new());
+        let owner = tracker.clone();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let task = tokio::spawn(async move {
+            let c = owner.open(Target::domain("a.example", 443), Route::Proxy, "r", None);
+            let _guard = owner.close_on_drop(c.id);
+            c.add_down(123);
+            tx.send(()).unwrap();
+            std::future::pending::<()>().await;
+        });
+        rx.await.unwrap();
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        assert_eq!(tracker.active_count(), 0);
+        assert_eq!(tracker.totals(), (0, 123, 1));
+        assert!(tracker.table()[0].closed_at.is_some());
+    }
+
+    #[test]
+    fn limited_table_matches_the_live_first_prefix() {
+        let tracker = tracker_with(300);
+        for _ in 0..210 {
+            tracker.open(Target::domain("a.example", 443), Route::Direct, "r", None);
+        }
+        let all = tracker.table();
+        for limit in [0, 1, 200, 210, 211, 600] {
+            assert_eq!(tracker.table_limit(limit), all[..limit.min(all.len())]);
+        }
+    }
 
     #[test]
     fn app_totals_follow_live_rows_and_survive_eviction() {

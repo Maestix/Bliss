@@ -5,6 +5,22 @@ import java.util.Locale
 private val flag = Regex("[🇦-🇿]{2}")
 private val russian = Locale.forLanguageTag("ru")
 
+/** Keep original command indices when promoting favorites out of their groups. */
+internal class ServerSections(servers: List<ServerRow>) {
+    val favorites = mutableListOf<IndexedValue<ServerRow>>()
+    val rows = mutableMapOf<String?, MutableList<IndexedValue<ServerRow>>>()
+    val counts = mutableMapOf<String, Int>()
+
+    init {
+        for (row in servers.withIndex()) {
+            val group = row.value.group
+            if (group != null) counts[group] = counts.getOrDefault(group, 0) + 1
+            if (row.value.favorite) favorites.add(row)
+            else rows.getOrPut(group) { mutableListOf() }.add(row)
+        }
+    }
+}
+
 private fun country(name: String): String {
     val pair = flag.find(name)?.value ?: return name.split(',').getOrNull(1)?.trim().orEmpty()
     val code = pair.codePoints().toArray().map { 'A' + (it - 0x1F1E6) }.joinToString("")

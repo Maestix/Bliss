@@ -66,8 +66,11 @@ fun Servers(frame: Frame, c: Commands, add: () -> Unit, menu: (Int) -> Unit, gro
     val visible = remember(frame.servers, query, filter, sort) {
         if (grouped || frame.servers.isEmpty()) emptyList() else serverView(frame.servers, query, filter, sort)
     }
-    val starred = frame.servers.withIndex().filter { it.value.favorite }
-    val own = frame.servers.withIndex().filter { it.value.group == null && !it.value.favorite }
+    val sections = remember(frame.servers, grouped) {
+        ServerSections(if (grouped) frame.servers else emptyList())
+    }
+    val starred = sections.favorites
+    val own = sections.rows[null].orEmpty()
     @Composable
     fun Line(i: Int, s: ServerRow) = ServerLine(
         s, i == frame.current,
@@ -144,8 +147,8 @@ fun Servers(frame: Frame, c: Commands, add: () -> Unit, menu: (Int) -> Unit, gro
                     if (own.isNotEmpty()) item { Kicker("Свои", Modifier.padding(start = 12.dp, top = 6.dp, bottom = 4.dp)) }
                     items(own, key = { "s${it.index}:${it.value.name}" }) { (i, s) -> Line(i, s) }
                     for (g in frame.groups) {
-                        item(key = "g" + g.id) { GroupHead(g, frame.servers.count { it.group == g.id }, c, group) }
-                        val rows = frame.servers.withIndex().filter { it.value.group == g.id && !it.value.favorite }
+                        item(key = "g" + g.id) { GroupHead(g, sections.counts[g.id] ?: 0, c, group) }
+                        val rows = sections.rows[g.id].orEmpty()
                         items(rows, key = { "g${g.id}:${it.index}" }) { (i, s) -> Line(i, s) }
                     }
                 }

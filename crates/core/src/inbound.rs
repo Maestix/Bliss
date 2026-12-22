@@ -316,6 +316,7 @@ async fn dial_and_relay(
     let route = decision.route;
     let conn = tracker.open(target, route, decision.rule, process);
     let id = conn.id;
+    let _guard = tracker.close_on_drop(id);
     tracing::debug!(
         "conn #{id} {} via {route} ({}) — {}",
         conn.target,
@@ -323,9 +324,7 @@ async fn dial_and_relay(
         conn.rule
     );
 
-    let result = relay(client, upstream, Arc::clone(&conn)).await;
-    tracker.close(id);
-    result
+    relay(client, upstream, conn).await
 }
 
 /// Dial without the tunnel.

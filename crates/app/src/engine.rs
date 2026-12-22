@@ -198,7 +198,7 @@ pub struct Frame {
     /// Which browser the ClientHello is dressed as, straight from the link.
     pub fingerprint: String,
     /// Every server in the profile, in the order it is written there.
-    pub servers: Vec<ServerRow>,
+    pub servers: Arc<Vec<ServerRow>>,
     /// A probe's index is meaningful only in the list it started with.
     server_revision: u64,
     pub picking: bool,
@@ -217,7 +217,7 @@ pub struct Frame {
     pub down_rate: u64,
     /// Newest first, live connections before closed ones — while the
     /// connections screen is open, and empty otherwise (`table`).
-    pub connections: Vec<bliss_core::Snapshot>,
+    pub connections: Arc<Vec<bliss_core::Snapshot>>,
     /// Whether `connections` holds the table. Up to 512 closed connections
     /// and every live one, copied twice a second into the frame and again
     /// into every component the frame is handed to, were paid for on every
@@ -855,7 +855,7 @@ fn initial_frame(setup: &Setup) -> Frame {
         history: vec![0; CHART_SAMPLES],
         proxy_mode: setup.profile.inbound.system_proxy,
         kill_switch: cfg!(windows) && setup.profile.inbound.kill_switch,
-        servers: server_rows(&setup.profile, &setup.servers, setup.selected),
+        servers: Arc::new(server_rows(&setup.profile, &setup.servers, setup.selected)),
         subscriptions: subscription_rows(&setup.profile, &HashSet::new(), &HashMap::new()),
         tun: TunView {
             on: setup.tun,
@@ -1321,7 +1321,7 @@ async fn drive(
                             tracing::info!("server is now {}", server.tag);
                             frames.send_modify(|f| {
                                 describe_selection(f, server);
-                                for (i, row) in f.servers.iter_mut().enumerate() {
+                                for (i, row) in Arc::make_mut(&mut f.servers).iter_mut().enumerate() {
                                     row.current = i == index;
                                 }
                                 // The figure on screen was measured through the
@@ -1676,7 +1676,7 @@ async fn drive(
                                 // Its servers' rows carry its name; their
                                 // pings stay where they are.
                                 frames.send_modify(|f| {
-                                    for row in &mut f.servers {
+                                    for row in Arc::make_mut(&mut f.servers) {
                                         if row.group_id.as_deref() == Some(id.as_str()) {
                                             row.group = Some(edited.name.clone());
                                         }
@@ -2066,7 +2066,7 @@ async fn drive(
                                 setup.profile = next;
                                 forget_problem(&mut setup, &frames);
                                 frames.send_modify(|f| {
-                                    if let Some(row) = f.servers.get_mut(index) {
+                                    if let Some(row) = Arc::make_mut(&mut f.servers).get_mut(index) {
                                         row.favorite = on;
                                     }
                                 });
@@ -3258,7 +3258,7 @@ fn reload_servers(
     let rows = server_rows(&setup.profile, &setup.servers, *selected);
     let server = setup.server(*selected);
     frames.send_modify(|f| {
-        f.servers = rows;
+        f.servers = Arc::new(rows);
         f.server_revision = f.server_revision.wrapping_add(1);
         match server {
             Some(server) => describe_selection(f, server),
@@ -4519,7 +4519,10 @@ fn check_servers(
     let revision = frames.borrow().server_revision;
     frames.send_modify(|f| {
         for (index, server) in &targets {
-            if let Some(row) = f.servers.get_mut(*index).filter(|r| r.tag == server.tag) {
+            if let Some(row) = Arc::make_mut(&mut f.servers)
+                .get_mut(*index)
+                .filter(|r| r.tag == server.tag)
+            {
                 row.check = Check::Probing;
                 row.prefer_ping = false;
             }
@@ -4547,7 +4550,7 @@ fn check_servers(
                 };
                 frames.send_modify(|f| {
                     if f.server_revision == revision
-                        && let Some(row) = f.servers.get_mut(index)
+                        && let Some(row) = Arc::make_mut(&mut f.servers).get_mut(index)
                     {
                         row.check = measured.map_or(Check::Down, Check::Ok);
                     }
@@ -4621,7 +4624,7 @@ fn ping_all(
         .collect();
 
     frames.send_modify(|f| {
-        for (row, server) in f.servers.iter_mut().zip(servers) {
+        for (row, server) in Arc::make_mut(&mut f.servers).iter_mut().zip(servers) {
             // A delayed automatic sweep must not override a manual page check.
             row.prefer_ping = !server.over_udp() && (requested || row.check == Check::Unknown);
             row.ping = if server.over_udp() {
@@ -4647,7 +4650,7 @@ fn ping_all(
                 let measured = tcp_ping(&host, port).await;
                 frames.send_modify(|f| {
                     if f.server_revision == revision
-                        && let Some(row) = f.servers.get_mut(index)
+                        && let Some(row) = Arc::make_mut(&mut f.servers).get_mut(index)
                     {
                         row.ping = match measured {
                             Some(ms) => Ping::Ok(ms),
@@ -4826,8 +4829,8 @@ fn publish(
         f.down_rate = down_rate;
         f.table = table;
         match connections {
-            Some(rows) => f.connections = rows,
-            None if !f.connections.is_empty() => f.connections = Vec::new(),
+            Some(rows) => f.connections = Arc::new(rows),
+            None if !f.connections.is_empty() => f.connections = Arc::default(),
             None => {}
         }
         f.uptime = running.map(|r| hms(r.since.elapsed())).unwrap_or_default();
@@ -4873,7 +4876,7 @@ fn publish_table(frames: &watch::Sender<Frame>, tracker: &Tracker, table: bool) 
     let rows = if table { tracker.table() } else { Vec::new() };
     frames.send_modify(|f| {
         f.table = table;
-        f.connections = rows;
+        f.connections = Arc::new(rows);
     });
 }
 

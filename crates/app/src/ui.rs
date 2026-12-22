@@ -1254,7 +1254,7 @@ fn TrayMenu(frame: Frame) -> Element {
                 div { style: "min-width:0;display:flex;flex-direction:column;gap:2px",
                     span {
                         style: "font:700 15px/1.1 var(--font-heading);color:{tone}",
-                        "{frame.state.label()}"
+                        "{frame.connection_label()}"
                     }
                     span {
                         style: "font-size:12.5px;color:var(--color-neutral-500);\
@@ -1386,14 +1386,33 @@ fn TrayMenu(frame: Frame) -> Element {
     }
 }
 
+impl Frame {
+    fn tun_issue(&self) -> Option<&str> {
+        self.tun
+            .problem
+            .as_deref()
+            .filter(|_| self.state == State::Running && self.tun.on && !self.tun.carrying)
+    }
+
+    fn connection_label(&self) -> &'static str {
+        if self.tun_issue().is_some() {
+            "Ошибка TUN"
+        } else if self.blocked && self.state == State::Running {
+            "Блокировка"
+        } else {
+            self.state.label()
+        }
+    }
+}
+
 /// What the icon says when the pointer rests on it: the state, and the server
 /// it is about. Not the rates — they change twice a second, these words are
 /// read only while the pointer is on the icon, and every change is a call into
 /// the shell.
 fn tray_tooltip(frame: &Frame) -> String {
     match frame.server_tag.as_str() {
-        "" => format!("Bliss — {}", frame.state.label()),
-        tag => format!("Bliss — {} · {tag}", frame.state.label()),
+        "" => format!("Bliss — {}", frame.connection_label()),
+        tag => format!("Bliss — {} · {tag}", frame.connection_label()),
     }
 }
 
@@ -2111,6 +2130,7 @@ fn UpdateNotice(
 #[component]
 fn Connection(frame: Frame, tab: Signal<Tab>, screen: Signal<Screen>) -> Element {
     let reason = frame.error.clone().unwrap_or_default();
+    let controller = use_context::<Controller>();
 
     rsx! {
         div {
@@ -2139,8 +2159,18 @@ fn Connection(frame: Frame, tab: Signal<Tab>, screen: Signal<Screen>) -> Element
             // saying "Ошибка" and nothing else — the explanation existed only in
             // the log, which is one screen away and not where anyone looks first.
             // Under the cards, which then stay where they always are.
-            if frame.tun.on && !frame.tun.carrying && let Some(problem) = frame.tun.problem.clone() {
-                div { style: "padding:8px;color:#f2a7ad;font-size:14px", "{problem}" }
+            if let Some(problem) = frame.tun_issue() {
+                div { style: "display:flex;align-items:center;gap:12px;padding:10px 14px;background:rgba(229,107,111,.10);border-radius:12px;color:#f2a7ad;font-size:14px",
+                    span { style: "flex:1;overflow-wrap:anywhere", "{problem}" }
+                    if frame.tun.elevated {
+                        Button {
+                            label: "Переподключить",
+                            enabled: true,
+                            onclick: move |_| controller.send(Command::Restart),
+                            icon: rsx! { crate::icons::Refresh { size: 15, color: ACCENT } },
+                        }
+                    }
+                }
             }
             if frame.blocked {
                 div { style: "padding:12px;color:#f2a7ad;font-size:14px",
@@ -2262,7 +2292,11 @@ fn EngineInstall(setup: crate::engine::EngineSetup) -> Element {
 #[component]
 fn StatusCards(frame: Frame) -> Element {
     let controller = use_context::<Controller>();
-    let (tone, outer, inner) = tones(frame.state);
+    let (tone, outer, inner) = if frame.tun_issue().is_some() || frame.blocked {
+        FAILED
+    } else {
+        tones(frame.state)
+    };
     let on = frame.state.is_on();
     let detail = server_detail(&frame.flow, &frame.fingerprint);
     // The room the server's name has: the page, less the rail, the screen's
@@ -2341,7 +2375,7 @@ fn StatusCards(frame: Frame) -> Element {
                         // note at the top of this file.
                         style: "font-weight:700;font-size:25px;line-height:1.15;\
                                 font-family:var(--font-heading);color:{tone}",
-                        "{frame.state.label()}"
+                        "{frame.connection_label()}"
                     }
                     span { style: "font-size:14px;color:var(--color-neutral-400);white-space:nowrap",
                         "{address_line(&frame.sni, &frame.server_addr)}"
@@ -3799,12 +3833,16 @@ fn Connections(frame: Frame) -> Element {
                     label: "Скопировать таблицу",
                     enabled: !rows.is_empty(),
                     onclick: {
-                        // What is on screen: searched, and in the order shown.
-                        let rows: Vec<bliss_core::Snapshot> =
-                            rows.iter().map(|row| (*row).clone()).collect();
+                        // Keep the immutable snapshot and format only on click.
+                        let snapshot = frame.connections.clone();
+                        let query = query.clone();
+                        let rule = rule.clone();
+                        let sort = TABLE_SORT();
                         move |_| {
-                            let text =
-                                rows.iter().map(row_as_text).collect::<Vec<_>>().join("\n");
+                            let rows = table_rows(&snapshot, &query, rule.as_deref(), sort);
+                            let groups = traffic_groups(&rows, grouped, sort);
+                            let text = groups.iter().flat_map(|g| g.rows.iter().copied())
+                                .map(row_as_text).collect::<Vec<_>>().join("\n");
                             copied.set(if crate::clipboard::copy(&text) {
                                 format!("скопировано {}", crate::clipboard::lines(rows.len()))
                             } else {
@@ -4878,6 +4916,24 @@ fn monotone_segments(points: &[(f64, f64)]) -> Vec<[(f64, f64); 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_running_engine_does_not_mask_a_failed_adapter() {
+        let mut frame = Frame::default();
+        frame.state = State::Running;
+        frame.tun.on = true;
+        frame.tun.problem = Some("adapter stopped".into());
+        assert_eq!(frame.connection_label(), "Ошибка TUN");
+        assert!(tray_tooltip(&frame).contains("Ошибка TUN"));
+        frame.tun.carrying = true;
+        frame.blocked = true;
+        assert_eq!(frame.connection_label(), "Блокировка");
+        frame.blocked = false;
+        assert_eq!(frame.connection_label(), "Подключено");
+        frame.state = State::Stopped;
+        frame.tun.carrying = false;
+        assert!(frame.tun_issue().is_none());
+    }
 
     #[test]
     fn dismissing_an_update_only_hides_that_version() {

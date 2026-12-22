@@ -241,8 +241,8 @@ private fun ServerCard(frame: Frame, open: () -> Unit) {
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(server?.name?.let { if (frame.auto) "Автовыбор · $it" else it } ?: "Сервер не выбран", style = T.card, maxLines = 1)
             if (server != null) Row {
-                if (checkText(server).isNotEmpty()) Text("доступ ${checkText(server)}", style = T.small.copy(color = checkColor(server)))
-                else Text(pingText(server), style = T.small.copy(color = pingColor(server)))
+                val color = if (server.check == "unknown") pingColor(server) else checkColor(server)
+                Text(serverStatus(server), style = T.small.copy(color = color), maxLines = 1)
                 Text(" · ${server.detail}", style = T.small, maxLines = 1, softWrap = false,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
