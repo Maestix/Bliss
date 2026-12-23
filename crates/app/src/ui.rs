@@ -1852,8 +1852,7 @@ fn Sidebar(screen: Signal<Screen>, frame: Frame) -> Element {
         cat.filter(|a| a.got.is_none())
             .map_or(0, |a| a.permille / 100)
     });
-    let count = pets();
-    let tenth = count > 0 && (start + count).is_multiple_of(10);
+    let mut hearts = use_signal(Vec::<u32>::new);
 
     rsx! {
         div {
@@ -1958,13 +1957,28 @@ fn Sidebar(screen: Signal<Screen>, frame: Frame) -> Element {
                 onclick: {
                     let controller = controller.clone();
                     move |_| {
-                        pets.with_mut(|n| *n+=1);
+                        let id = pets.with_mut(|n| {
+                            *n += 1;
+                            *n
+                        });
+                        hearts.write().push(id);
                         controller.send(Command::Achieve(crate::achievements::Event::Pet))
                     }
                 },
                 title:"Погладить котика",
-                if count>0 {
-                    div { key:"pet-{count}",class:if tenth {"pet jackpot"}else{"pet"},
+                for (count, tenth, drift) in hearts.read().iter().map(|&id| {
+                    let drift = [0, -23, 18, -10, 27][id as usize % 5];
+                    (id, (start + id).is_multiple_of(10), drift)
+                }) {
+                    div {
+                        key: "pet-{count}",
+                        class: if tenth { "pet jackpot" } else { "pet" },
+                        style: "--drift:{drift}px",
+                        onanimationend: move |event| {
+                            if matches!(event.animation_name().as_str(), "pet-hop" | "cat-party") {
+                                hearts.write().retain(|id| *id != count);
+                            }
+                        },
                         span { "♥" }
                         if tenth {
                             b {"Кис-кис!"}

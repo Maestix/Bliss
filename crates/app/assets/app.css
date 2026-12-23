@@ -198,6 +198,11 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
 
 .rail-cat {
   margin-top: auto; flex: 0 1 170px; min-height: 0;
+  cursor:pointer; position:relative;
+}
+.rail-cat::before {
+  content:""; position:absolute; inset:9px 0 0;
+  transform-origin:bottom center; animation:cat-rest 5s ease-in-out infinite;
   background-image: url(rail-cat.jpg);
   background-repeat: no-repeat;
   background-position: center bottom;
@@ -790,7 +795,7 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
   --ring-glow: rgba(92,220,190,.32);
 }
 /* The cat JPEG was matted on the rose surface. Blend away the rectangle. */
-.shell:is(.mint,.lilac) .rail-cat {
+.shell:is(.mint,.lilac) .rail-cat::before {
   background-color:var(--color-surface);
   background-blend-mode:lighten;
 }
@@ -850,8 +855,7 @@ button.pick:hover,select.pick:hover,.process-head:hover,.warning-fold:hover {bac
 .compact .nav-item {padding-block:6px!important;}
 .compact .screen>div {gap:7px!important;padding-block:12px!important;}
 .compact .screen [style*="padding: 16px"] {padding:10px!important;}
-.rail-cat {cursor:pointer;position:relative;transform-origin:bottom center;animation:cat-rest 5s ease-in-out infinite;}
-.rail-cat:active {scale:.94;}
+.rail-cat:active::before {scale:.94;}
 @keyframes cat-rest {50% {transform:translateY(-3px) scaleY(1.025);}}
 .pet,.sparkles,.sparkles i {position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;}
 .pet {color:#ff9cdb;font-size:26px;animation:pet-hop .8s ease-out both;}
@@ -861,12 +865,13 @@ button.pick:hover,select.pick:hover,.process-head:hover,.warning-fold:hover {bac
 .sparkles i b {display:block;color:#ffdf9d;font:21px/1 sans-serif;animation:star-flight 1.15s ease-out both;}
 .sparkles i:nth-child(even) b {color:#ff91e0;animation-delay:.09s;font-size:14px;}
 .sparkles i:nth-child(3n) b {color:#c7a9ff;animation-delay:.16s;}
-@keyframes pet-hop {from {transform:translateY(20px) scale(.4);} 35% {opacity:1;} to {transform:translateY(-50px) scale(1.25);opacity:0;}}
+@keyframes pet-hop {from {transform:translateY(20px) scale(.4);} 35% {opacity:1;} to {transform:translate(var(--drift,0px),-50px) scale(1.25);opacity:0;}}
 @keyframes cat-party {0% {opacity:0;transform:scale(.3);} 24% {opacity:1;transform:scale(1.15);} 75% {opacity:1;} 100% {opacity:0;transform:translateY(-22px);}}
 @keyframes star-flight {0% {opacity:0;transform:translateY(-8px) scale(.2);} 27% {opacity:1;} 100% {opacity:0;transform:translateY(-89px) rotate(140deg) scale(1.35);}}
 @media(prefers-reduced-motion:reduce) {
-  .rail-cat,.pet,.sparkles i b {animation:none;}
-  .pet,.sparkles {display:none;}
+  .rail-cat::before,.sparkles i b {animation:none;}
+  /* Still deliver animationend so each hidden heart is retired. */
+  .pet,.pet.jackpot {visibility:hidden;animation-duration:1ms;}
 }
 
 .table-controls {flex:none;display:flex;align-items:center;gap:8px;}
