@@ -5,9 +5,9 @@
 //! are ours — xray is only a dialer here, and every feature we let it own is one
 //! we would have to take back in stage 3.
 //!
-//! Shapes checked against Xray-core's own config code (`infra/conf`, release
-//! 26.3.27) and against configs xray accepts, not written from memory. Things
-//! memory would have got wrong:
+//! Shapes checked against Xray-core's own config code (`infra/conf`, releases
+//! 26.3.27 and 26.12.22) and against configs xray accepts, not written from
+//! memory. Things memory would have got wrong:
 //!
 //! - `streamSettings.network` is `raw` (Xray renamed it from `tcp` in 25.x),
 //!   and an inbound can be `mixed`, serving SOCKS and HTTP on one port;
@@ -17,6 +17,13 @@
 //! - mKCP's `header` and `seed` are gone from `kcpSettings`: they are masks in
 //!   `finalmask` now, under names that changed again in 26.6 (`build` takes
 //!   the engine's version for this);
+//! - from 26.12.22 an outbound's settings are flat — `address`, `port` and the
+//!   account's fields directly in `settings` — and the old nested `vnext` /
+//!   `servers` form is refused with a migration error; the legacy top-level
+//!   `mux` is ignored with a warning there too, and an absent
+//!   `settings.multiplex` already means off. Earlier engines keep the nested
+//!   form and the `mux` switch (`build` takes the engine's version for this
+//!   too);
 //! - Hysteria 2 is the `hysteria` protocol over the `hysteria` transport, with
 //!   Salamander and port hopping in `finalmask` rather than in its settings;
 //! - REALITY goes over RAW, XHTTP and gRPC only (checked when a link is read).
@@ -96,6 +103,10 @@ impl fmt::Display for Version {
 const FINALMASK: Version = Version::new(26, 2, 0);
 /// The release where those masks became one, `mkcp-legacy`.
 const MKCP_LEGACY: Version = Version::new(26, 6, 0);
+/// The first release that refuses the nested outbound settings (`vnext` for
+/// VLESS and VMess, `servers` for Trojan, Shadowsocks and SOCKS) and takes
+/// `address`, `port` and the account's fields directly in `settings`.
+const FLAT_OUTBOUND: Version = Version::new(26, 12, 22);
 
 /// Seconds between Hysteria 2's port hops.
 const HOP_INTERVAL: u32 = 30;
@@ -169,6 +180,8 @@ pub fn datagrams_over_trojan(config: &mut Value, port: u16, password: &str) {
 fn outbound(server: &ServerConfig, engine: Version) -> Value {
     let address = server.address.to_string();
     let port = server.port;
+    // From 26.12.22 the settings are flat; the old nested form is refused.
+    let flat = engine >= FLAT_OUTBOUND;
     let (protocol, settings) = match &server.protocol {
         Protocol::Vless {
             user,
@@ -182,38 +195,83 @@ fn outbound(server: &ServerConfig, engine: Version) -> Value {
             if let Some(flow) = flow.as_param() {
                 account["flow"] = json!(flow);
             }
-            (
-                "vless",
-                json!({ "vnext": [{ "address": address, "port": port, "users": [account] }] }),
-            )
+            if flat {
+                account["address"] = json!(address);
+                account["port"] = json!(port);
+                ("vless", account)
+            } else {
+                (
+                    "vless",
+                    json!({ "vnext": [{ "address": address, "port": port, "users": [account] }] }),
+                )
+            }
         }
-        Protocol::Vmess { user, cipher } => (
-            "vmess",
-            json!({ "vnext": [{
-                "address": address,
-                "port": port,
-                "users": [{ "id": user.0.to_string(), "security": cipher.as_param() }]
-            }] }),
-        ),
-        Protocol::Trojan { password } => (
-            "trojan",
-            json!({ "servers": [{ "address": address, "port": port, "password": password.0 }] }),
-        ),
-        Protocol::Shadowsocks { method, password } => (
-            "shadowsocks",
-            json!({ "servers": [{
-                "address": address,
-                "port": port,
-                "method": method,
-                "password": password.0
-            }] }),
-        ),
+        Protocol::Vmess { user, cipher } => {
+            let mut account = json!({
+                "id": user.0.to_string(),
+                "security": cipher.as_param(),
+            });
+            if flat {
+                account["address"] = json!(address);
+                account["port"] = json!(port);
+                ("vmess", account)
+            } else {
+                (
+                    "vmess",
+                    json!({ "vnext": [{ "address": address, "port": port, "users": [account] }] }),
+                )
+            }
+        }
+        Protocol::Trojan { password } => {
+            if flat {
+                (
+                    "trojan",
+                    json!({ "address": address, "port": port, "password": password.0 }),
+                )
+            } else {
+                (
+                    "trojan",
+                    json!({ "servers": [{ "address": address, "port": port, "password": password.0 }] }),
+                )
+            }
+        }
+        Protocol::Shadowsocks { method, password } => {
+            if flat {
+                (
+                    "shadowsocks",
+                    json!({
+                        "address": address,
+                        "port": port,
+                        "method": method,
+                        "password": password.0
+                    }),
+                )
+            } else {
+                (
+                    "shadowsocks",
+                    json!({ "servers": [{
+                        "address": address,
+                        "port": port,
+                        "method": method,
+                        "password": password.0
+                    }] }),
+                )
+            }
+        }
         Protocol::Socks { login } => {
             let mut target = json!({ "address": address, "port": port });
-            if let Some(login) = login {
-                target["users"] = json!([{ "user": login.user.0, "pass": login.pass.0 }]);
+            if flat {
+                if let Some(login) = login {
+                    target["user"] = json!(login.user.0);
+                    target["pass"] = json!(login.pass.0);
+                }
+                ("socks", target)
+            } else {
+                if let Some(login) = login {
+                    target["users"] = json!([{ "user": login.user.0, "pass": login.pass.0 }]);
+                }
+                ("socks", json!({ "servers": [target] }))
             }
-            ("socks", json!({ "servers": [target] }))
         }
         Protocol::Hysteria2 { .. } => (
             "hysteria",
@@ -248,12 +306,16 @@ fn outbound(server: &ServerConfig, engine: Version) -> Value {
         "tag": "proxy",
         "protocol": protocol,
         "settings": settings,
+    });
+    if !flat {
         // Mux multiplexes many streams onto one connection, which is exactly
         // what Vision is designed to avoid: it would hide the inner TLS shape
         // that Vision pads around. Off for everything, so no server behaves
-        // differently for a reason that is not on screen.
-        "mux": { "enabled": false }
-    });
+        // differently for a reason that is not on screen. From 26.12.22 the
+        // legacy top-level `mux` is ignored with a warning, and an absent
+        // `settings.multiplex` already means off, so only older engines get it.
+        outbound["mux"] = json!({ "enabled": false });
+    }
     // WireGuard carries itself, and a stream section would only be refused.
     if !matches!(server.transport, Transport::None) {
         outbound["streamSettings"] = stream_settings(server, engine);
@@ -678,6 +740,118 @@ mod tests {
         assert_eq!(settings["peers"][0]["endpoint"], "203.0.113.7:51820");
         assert_eq!(settings["address"], json!(["10.7.0.2/32"]));
         assert_eq!(settings["reserved"], json!([1, 2, 3]));
+    }
+
+    /// From 26.12.22 outbound settings are flat: the nested arrays are
+    /// refused outright, and the legacy top-level `mux` is ignored with a
+    /// warning. Older engines still take the nested shape and the switch.
+    #[test]
+    fn outbound_settings_follow_the_engine_version() {
+        const ID: &str = "11111111-2222-3333-4444-555555555555";
+        let ss = format!(
+            "ss://{}@example.net:8388#s",
+            STANDARD.encode("aes-256-gcm:PPPP")
+        );
+        let cases = [
+            (
+                "vless://11111111-2222-3333-4444-555555555555@example.net:443\
+                 ?flow=xtls-rprx-vision&security=tls#v"
+                    .to_owned(),
+                "vless",
+                json!({
+                    "address": "example.net",
+                    "port": 443,
+                    "id": ID,
+                    "encryption": "none",
+                    "flow": "xtls-rprx-vision"
+                }),
+                json!({ "vnext": [{
+                    "address": "example.net",
+                    "port": 443,
+                    "users": [{
+                        "id": ID,
+                        "encryption": "none",
+                        "flow": "xtls-rprx-vision"
+                    }]
+                }] }),
+            ),
+            (
+                "vmess://11111111-2222-3333-4444-555555555555@example.net:443\
+                 ?encryption=aes-128-gcm&type=tcp#v"
+                    .to_owned(),
+                "vmess",
+                json!({
+                    "address": "example.net",
+                    "port": 443,
+                    "id": ID,
+                    "security": "aes-128-gcm"
+                }),
+                json!({ "vnext": [{
+                    "address": "example.net",
+                    "port": 443,
+                    "users": [{ "id": ID, "security": "aes-128-gcm" }]
+                }] }),
+            ),
+            (
+                "trojan://PPPP@example.net:443#t".to_owned(),
+                "trojan",
+                json!({ "address": "example.net", "port": 443, "password": "PPPP" }),
+                json!({ "servers": [{
+                    "address": "example.net",
+                    "port": 443,
+                    "password": "PPPP"
+                }] }),
+            ),
+            (
+                ss,
+                "shadowsocks",
+                json!({
+                    "address": "example.net",
+                    "port": 8388,
+                    "method": "aes-256-gcm",
+                    "password": "PPPP"
+                }),
+                json!({ "servers": [{
+                    "address": "example.net",
+                    "port": 8388,
+                    "method": "aes-256-gcm",
+                    "password": "PPPP"
+                }] }),
+            ),
+            (
+                "socks5://user:PPPP@example.net:1080#s".to_owned(),
+                "socks",
+                json!({
+                    "address": "example.net",
+                    "port": 1080,
+                    "user": "user",
+                    "pass": "PPPP"
+                }),
+                json!({ "servers": [{
+                    "address": "example.net",
+                    "port": 1080,
+                    "users": [{ "user": "user", "pass": "PPPP" }]
+                }] }),
+            ),
+            (
+                "socks://203.0.113.2:1080#s".to_owned(),
+                "socks",
+                json!({ "address": "203.0.113.2", "port": 1080 }),
+                json!({ "servers": [{ "address": "203.0.113.2", "port": 1080 }] }),
+            ),
+        ];
+
+        for (link, protocol, flat, legacy) in cases {
+            let current = outbound_of(&link, FLAT_OUTBOUND);
+            assert_eq!(current["protocol"], protocol, "{link}");
+            assert_eq!(current["settings"], flat, "{link}");
+            assert!(current.get("mux").is_none(), "{link}: {current}");
+
+            let old = outbound_of(&link, Version::new(26, 11, 9));
+            assert_eq!(old["protocol"], protocol, "{link}");
+            assert_eq!(old["settings"], legacy, "{link}");
+            assert_eq!(old["mux"], json!({ "enabled": false }), "{link}");
+        }
     }
 
     #[test]

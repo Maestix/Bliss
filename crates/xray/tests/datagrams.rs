@@ -40,6 +40,9 @@ fn info() -> bliss_core::EngineInfo {
 #[ignore]
 async fn the_ports_serve_only_bliss() {
     let exe = PathBuf::from(std::env::var_os("BLISS_XRAY").expect("BLISS_XRAY names an xray"));
+    let version = bliss_xray::check_version(&exe, None)
+        .await
+        .expect("xray answers its version");
     let dir = std::env::temp_dir().join(format!("bliss-datagrams-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
 
@@ -77,15 +80,20 @@ async fn the_ports_serve_only_bliss() {
         user: "uuuuuuuu".to_owned(),
         pass: "pppppppppppppppp".to_owned(),
     };
-    let mut config = bliss_xray::build(
-        &server,
-        socks_port,
-        bliss_xray::LogLevel::Warning,
-        bliss_xray::Version::new(26, 3, 27),
-    );
+    let mut config = bliss_xray::build(&server, socks_port, bliss_xray::LogLevel::Warning, version);
     bliss_xray::require_login(&mut config, &login.user, &login.pass);
     bliss_xray::datagrams_over_trojan(&mut config, door_port, &login.pass);
-    config["outbounds"] = serde_json::json!([{ "protocol": "freedom" }]);
+    // 26.5.3's freedom blocks loopback destinations for Trojan inbound
+    // traffic unless a rule allows them; 26.12.22 renamed `finalRules` to
+    // `firewall`.
+    let allow_loopback = serde_json::json!([{ "action": "allow", "ip": ["127.0.0.0/8"] }]);
+    let mut settings = serde_json::json!({});
+    if version >= bliss_xray::Version::new(26, 12, 22) {
+        settings["firewall"] = allow_loopback;
+    } else if version >= bliss_xray::Version::new(26, 5, 3) {
+        settings["finalRules"] = allow_loopback;
+    }
+    config["outbounds"] = serde_json::json!([{ "protocol": "freedom", "settings": settings }]);
     let xray = bliss_xray::Xray::spawn(&exe, &config, &dir, socks_port)
         .await
         .expect("xray starts with both inbounds");
@@ -152,12 +160,14 @@ async fn the_ports_serve_only_bliss() {
             .await
             .unwrap();
         let mut buf = [0u8; 64];
-        assert!(
-            tokio::time::timeout(Duration::from_secs(2), stranger.recv_from(&mut buf))
-                .await
-                .is_err(),
-            "a stranger's datagram was answered at {port}"
-        );
+        let got = tokio::time::timeout(Duration::from_secs(2), stranger.recv_from(&mut buf)).await;
+        match got {
+            // Nothing came back, or Windows reported the ICMP port-unreachable
+            // as a reset of the unconnected socket: there is no UDP socket there.
+            Err(_) => {}
+            Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionReset => {}
+            Ok(other) => panic!("a stranger's datagram was answered at {port}: {other:?}"),
+        }
     }
 
     // A wrong password at the door gets nothing either.

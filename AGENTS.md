@@ -2172,8 +2172,17 @@ table.
     innermost first: `mkcp-aes128gcm` with the seed as password (or
     `mkcp-original` without one) under a `header-*` disguise. In 26.6 both
     became `mkcp-legacy`, with `value` and `header`. `kcp_masks` writes
-    whichever the engine reads; only the 26.2–26.5 form was ever run (on
-    26.3.27), the other is v2rayN's and untested here.
+    whichever the engine reads; the engine test uses the same split and both
+    forms have run through a real engine (26.2–26.5 on 26.3.27, `mkcp-legacy`
+    on 26.11.9 and 26.12.22).
+  - From 26.12.22 an outbound's settings are flat — `address`, `port` and the
+    account's fields directly in `settings` — and the old nested `vnext` /
+    `servers` arrays are refused with a migration error. The legacy top-level
+    `mux` is ignored with a warning there too; an absent `settings.multiplex`
+    already means off. `outbound` writes whichever shape the engine reads:
+    nested and `mux: {enabled: false}` below 26.12.22, flat and no `mux` from
+    there (`outbound_settings_follow_the_engine_version`, and the engine test
+    on 26.11.9 and 26.12.22).
   - HTTP/2 (`h2`, `http`) and QUIC transports are gone; such links are refused
     when pasted. REALITY works over RAW, XHTTP and gRPC only.
   - Hysteria 2 (26.1) is the `hysteria` protocol over the `hysteria`
@@ -2185,10 +2194,14 @@ table.
     transport writes `h3` over any — but a *server* must offer `h3`, or it
     refuses every client with `CRYPTO_ERROR 0x178 … no application protocol`;
     the engine test's first hand-made server did.
-  - WireGuard has no `streamSettings`, and xray's WireGuard server hands its
-    packets to gVisor, which drops any addressed to loopback as martian: the
-    handshake succeeds and nothing else does. The engine test asks for a
-    TEST-NET-3 address and lets the server's `freedom` redirect it.
+  - From 26.5.3 `freedom` blocks private destinations, loopback included, by
+    default for every inbound protocol here but SOCKS, and 26.12.22 renamed its
+    `finalRules` to `firewall`. The engine test's hand-made server allows
+    `127.0.0.0/8` under the name the engine reads. WireGuard has no
+    `streamSettings`, and xray's WireGuard server hands its packets to gVisor,
+    which drops any addressed to loopback as martian: the handshake succeeds
+    and nothing else does. That case asks for a TEST-NET-3 address and lets the
+    server's `freedom` redirect it, behind the same allow rule.
 - **A server reached over UDP has no ping.** The list's ping is a TCP
   handshake, which Hysteria 2, WireGuard and mKCP servers never answer, so
   they show «UDP» rather than «нет» (`ServerConfig::over_udp`, `Ping::Udp`).
@@ -2426,7 +2439,8 @@ Shadowsocks (SIP002, the old base64 shape, the 2022 ciphers, obfs-local and
 v2ray-plugin as xray transports), SOCKS, Hysteria 2 and WireGuard — over RAW
 (with its HTTP disguise), WebSocket, HTTPUpgrade, XHTTP, gRPC and mKCP, under
 TLS (pinned, checked by name, ECH) or REALITY (with ML-DSA verification),
-each carried end to end through a real xray 26.3.27 in the engine test (§2).
+each carried end to end through a real xray in the engine test (§2), run on
+26.3.27, 26.11.9 and 26.12.22.
 The tunnel already starts with the window (`Setup.autostart`). A window in
 the tray draws nothing and lets WebView2 give memory back, and the
 connections table is copied only for its screen (rule 26; not measured).

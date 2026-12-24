@@ -213,9 +213,11 @@ fn vless_in(flow: Option<&str>, decryption: &str, stream: Value) -> Value {
     })
 }
 
-fn cases(kit: &Kit, port: u16, target: u16) -> Vec<Case> {
+fn cases(kit: &Kit, port: u16, target: u16, version: Version) -> Vec<Case> {
     let pcs = &kit.pin;
     let pbk = &kit.reality_public;
+    // 26.6 renamed mKCP's masks to `mkcp-legacy` with `value` and `header`.
+    let mkcp_legacy = version >= Version::new(26, 6, 0);
     let tls = || kit.tls();
     let reality = || kit.reality(target);
     let reality_target = || {
@@ -381,7 +383,11 @@ fn cases(kit: &Kit, port: u16, target: u16) -> Vec<Case> {
                 "none",
                 json!({
                     "network": "kcp",
-                    "finalmask": { "udp": [{ "type": "mkcp-original" }] }
+                    "finalmask": { "udp": [if mkcp_legacy {
+                        json!({ "type": "mkcp-legacy" })
+                    } else {
+                        json!({ "type": "mkcp-original" })
+                    }] }
                 }),
             ),
             beside: vec![],
@@ -394,10 +400,17 @@ fn cases(kit: &Kit, port: u16, target: u16) -> Vec<Case> {
                 "none",
                 json!({
                     "network": "kcp",
-                    "finalmask": { "udp": [
-                        { "type": "mkcp-aes128gcm", "settings": { "password": "SSSSSSSS" } },
-                        { "type": "header-wechat" }
-                    ] }
+                    "finalmask": { "udp": if mkcp_legacy {
+                        json!([
+                            { "type": "mkcp-legacy", "settings": { "value": "SSSSSSSS" } },
+                            { "type": "mkcp-legacy", "settings": { "header": "wechat" } }
+                        ])
+                    } else {
+                        json!([
+                            { "type": "mkcp-aes128gcm", "settings": { "password": "SSSSSSSS" } },
+                            { "type": "header-wechat" }
+                        ])
+                    } }
                 }),
             ),
             beside: vec![],
@@ -777,11 +790,11 @@ async fn every_protocol_carries_tcp_and_udp_through_a_real_xray() {
     let mut failures = Vec::new();
     let only = std::env::var("BLISS_ENGINE_CASE").unwrap_or_default();
     let (server_port, reality_target) = (free_port(), free_port());
-    let count = cases(&kit, server_port, reality_target).len();
+    let count = cases(&kit, server_port, reality_target, version).len();
     for index in 0..count {
         // Fresh ports every case: a UDP port lingers after its process.
         let (server_port, reality_target, socks) = (free_port(), free_port(), free_port());
-        let case = cases(&kit, server_port, reality_target).swap_remove(index);
+        let case = cases(&kit, server_port, reality_target, version).swap_remove(index);
         if !case.name.contains(&only) {
             continue;
         }
@@ -819,13 +832,31 @@ async fn one_case(
     // succeeds and nothing else does. So that case asks for an address in
     // TEST-NET-3, and the server's freedom sends everything to the echo.
     let netstack = case.inbound["protocol"] == "wireguard";
-    let (dest, outbound) = if netstack {
-        (
-            [203, 0, 113, 1],
-            json!({ "protocol": "freedom", "settings": { "redirect": format!("127.0.0.1:{echo}") } }),
-        )
+    // 26.5.3's freedom blocks private destinations, loopback included, for
+    // every inbound protocol here but SOCKS, unless a rule allows them. The
+    // rule was spelled `finalRules` until 26.12.22 renamed it `firewall`.
+    let allow_loopback = json!([{ "action": "allow", "ip": ["127.0.0.0/8"] }]);
+    let firewall = if version >= Version::new(26, 12, 22) {
+        Some(("firewall", allow_loopback))
+    } else if version >= Version::new(26, 5, 3) {
+        Some(("finalRules", allow_loopback))
     } else {
-        ([127, 0, 0, 1], json!({ "protocol": "freedom" }))
+        None
+    };
+    let freedom = |redirect: Option<String>| {
+        let mut settings = json!({});
+        if let Some((key, rules)) = &firewall {
+            settings[*key] = rules.clone();
+        }
+        if let Some(redirect) = redirect {
+            settings["redirect"] = json!(redirect);
+        }
+        json!({ "protocol": "freedom", "settings": settings })
+    };
+    let (dest, outbound) = if netstack {
+        ([203, 0, 113, 1], freedom(Some(format!("127.0.0.1:{echo}"))))
+    } else {
+        ([127, 0, 0, 1], freedom(None))
     };
     let mut inbound = case.inbound.clone();
     inbound["listen"] = json!("127.0.0.1");
