@@ -85,6 +85,8 @@ pub struct Frame {
     pub achievements: Vec<crate::achievements::Item>,
     /// The answer to the server form's last save.
     pub saved: Option<Saved>,
+    /// Import acknowledgements are independent of transient notifications.
+    pub imported: Option<Saved>,
 }
 
 /// What a card shows: every field, the secrets marked, and the link to share
@@ -305,6 +307,8 @@ pub enum UiCommand {
     /// Links, a list of them, or a subscription's address.
     Import {
         text: String,
+        #[serde(default)]
+        attempt: u64,
     },
     /// By place, and by `key` when the screen sends one: a list refreshed
     /// in the background moves servers, and the place alone named another.

@@ -56,7 +56,7 @@ enum class Tab(val label: String) { Home("Главная"), Servers("Серве�
 sealed interface Sheet {
     data class Favorite(val key: String) : Sheet
     data object Server : Sheet
-    data class Add(val text: String = "") : Sheet
+    data class Add(val text: String = "", val scanned: Boolean = false) : Sheet
     data class ServerMenu(val index: Int) : Sheet
     data class Group(val id: String) : Sheet
     data object Permission : Sheet
@@ -253,8 +253,10 @@ fun App(
                             Tab.Achievements -> savedTabs.SaveableStateProvider("achievements") {
                                 Achievements(frame)
                             }
-                            Tab.Settings -> Settings(frame, c = c, openTraffic = { traffic = true },
-                                openNetwork = { id, name -> sheet = Sheet.Network(id, name) })
+                            Tab.Settings -> savedTabs.SaveableStateProvider("settings") {
+                                Settings(frame, c = c, openTraffic = { traffic = true },
+                                    openNetwork = { id, name -> sheet = Sheet.Network(id, name) })
+                            }
                         }
                     }
                 }
@@ -271,13 +273,16 @@ fun App(
                 if (!connect(false)) sheet = Sheet.Permission
             }
             Sheet.Server -> ServerSheet(frame, c = c, close = { sheet = null }, all = { sheet = null; tab = Tab.Servers })
-            is Sheet.Add -> AddSheet(s.text, c = c, close = { sheet = null }, scan = { sheet = Sheet.Scan },
+            is Sheet.Add -> AddSheet(s, frame.imported, c = c, close = { sheet = null }, scan = { sheet = Sheet.Scan },
                 manual = { sheet = Sheet.Form(null, newServerForm().toString()) })
             Sheet.Card -> CardSheet(frame, c = c, close = { sheet = null },
                 edit = { key, form -> sheet = Sheet.Form(key, form.toString()) })
             is Sheet.Form -> FormSheet(frame, org.json.JSONObject(s.start), s.key, c = c, close = { sheet = null })
             is Sheet.Network -> NetworkSheet(frame, s.id, s.name, c = c, close = { sheet = null })
-            Sheet.Scan -> Scanner(back = { sheet = Sheet.Add() }, found = { c("achieve", "what" to "qr"); c("import", "text" to it); sheet = null })
+            Sheet.Scan -> Scanner(back = { sheet = Sheet.Add() }, found = {
+                c("achieve", "what" to "qr")
+                sheet = Sheet.Add(it, scanned = true)
+            })
             is Sheet.ServerMenu -> ServerMenu(frame, s.index, c = c, close = { sheet = null }, card = { sheet = Sheet.Card })
             is Sheet.Group -> GroupMenu(frame, s.id, c = c, close = { sheet = null }, card = { sheet = Sheet.Card })
             Sheet.Permission -> PermissionSheet(close = { sheet = null }, go = { sheet = null; connect(true) })

@@ -1677,8 +1677,8 @@ now reads back empty** (`dioxus-interpreter-js` 0.7.10, `setAttributeInner`, cas
       and the form by hand are `QuietButton`s (`.quiet-act`: accent text,
       no frame) on a line under it, after «или»;
     - the servers screen's checks are in its heading, as «Обновить все» is
-      on the subscriptions screen, each label `squeeze`d to its icon under
-      980px (`.squeeze`), what it measures in its tooltip;
+      on the subscriptions screen, each label shortened to «Отклик» or
+      «Доступ» up to 980px wide, what it measures in its tooltip;
     - a subscription's card frames «Обновить» alone; edit, copy, share and
       delete are icons, the bin armed by a first click as every list's is;
     - «Добавить правило» stands on the rules card's heading line, and a new

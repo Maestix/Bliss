@@ -48,6 +48,8 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -292,11 +294,13 @@ fun Btn(text: String, accent: Boolean = true, modifier: Modifier = Modifier, ena
 }
 
 @Composable
-fun IconBtn(icon: ImageVector, tint: Color = C.N400, label: String, onClick: () -> Unit) {
+fun IconBtn(icon: ImageVector, tint: Color = C.N400, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick),
+        Modifier.size(48.dp).clip(CircleShape)
+            .semantics { contentDescription = label }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Ico(icon, tint, 22.dp) }
+    ) { Ico(icon, if (enabled) tint else tint.copy(alpha = 0.4f), 22.dp) }
 }
 
 @Composable

@@ -216,7 +216,7 @@ fun Scanner(back: () -> Unit, found: (String) -> Unit) {
         }
 
         Row(Modifier.statusBarsPadding().padding(horizontal = 12.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconBtn(Icons.Back, C.Text, "Назад", back)
+            IconBtn(Icons.Back, C.Text, "Назад", onClick = back)
             Column {
                 Text("QR-код", style = T.title.copy(fontSize = 22.sp))
                 Text("наведите на код со ссылкой на сервер или подписку", style = T.tiny.copy(fontSize = 12.5.sp, color = C.N300))

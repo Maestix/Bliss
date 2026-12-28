@@ -1553,7 +1553,7 @@ async fn drive(
                                     fetch_subscription(added.id, added.url, via(running.as_ref()), true, own.clone());
                                     publish_subscriptions(&frames, &setup.profile, &fetching, &problems);
                                     counting.pending.push(Event::Subscription);
-                                    format!("Подписка «{}» добавлена, загружаю список…", added.name)
+                                    format!("Подписка «{}» добавлена", added.name)
                                 })
                         } else {
                             crate::profile_file::import_servers(&mut next, &text.0)
@@ -1704,7 +1704,7 @@ async fn drive(
                                 }
                                 publish_subscriptions(&frames, &setup.profile, &fetching, &problems);
                                 let text = if edited.moved {
-                                    format!("Подписка «{}»: новый адрес, загружаю список", edited.name)
+                                    format!("Адрес подписки «{}» изменён", edited.name)
                                 } else {
                                     format!("Подписка «{}» сохранена", edited.name)
                                 };

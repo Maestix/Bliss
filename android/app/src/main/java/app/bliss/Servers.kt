@@ -3,6 +3,10 @@ package app.bliss
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.DropdownMenu
@@ -79,7 +83,8 @@ fun Servers(frame: Frame, c: Commands, add: () -> Unit, menu: (Int) -> Unit, gro
         onStar = { c("favorite", "key" to s.key, "on" to !s.favorite) },
     )
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
-        PullToRefreshBox(isRefreshing = probing, onRefresh = { c("ping") }, modifier = Modifier.fillMaxSize()) {
+        val canPing = frame.servers.isNotEmpty() && !probing
+        PullToRefreshBox(isRefreshing = probing, onRefresh = { if (canPing) c("ping") }, modifier = Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
                 item {
                     Row(Modifier.padding(start = 4.dp, top = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -88,9 +93,10 @@ fun Servers(frame: Frame, c: Commands, add: () -> Unit, menu: (Int) -> Unit, gro
                             Text(plural(frame.servers.size.toLong(), "сервер", "сервера", "серверов"),
                                 style = T.small)
                         }
-                        IconBtn(Icons.Pulse, C.Accent, "Проверить отклик всех") { c("ping") }
+                        IconBtn(Icons.Pulse, C.Accent, "Проверить отклик всех", enabled = canPing) { c("ping") }
                         // The real check: a page loaded through each server, not a handshake.
-                        IconBtn(Icons.Shield, if (checking) C.Violet else C.Accent, "Проверить доступ через все") { c("check", "index" to null) }
+                        IconBtn(Icons.Shield, C.Accent, "Проверить доступ через все серверы",
+                            enabled = frame.servers.isNotEmpty() && !checking) { c("check", "index" to null) }
                     }
                 }
                 if (frame.servers.isEmpty() && frame.groups.isEmpty()) item { Empty(add) }
@@ -238,8 +244,8 @@ fun ServerLine(s: ServerRow, current: Boolean, onClick: () -> Unit, onMore: (() 
             } else Text(pingText(s), style = T.small.copy(color = pingColor(s)))
         }
         if (onStar != null) IconBtn(if (s.favorite) Icons.StarFilled else Icons.Star,
-            if (s.favorite) C.Accent else C.N500, if (s.favorite) "Убрать из избранного" else "В избранное", onStar)
-        if (onMore != null) IconBtn(Icons.More, C.N500, "Действия с сервером", onMore)
+            if (s.favorite) C.Accent else C.N500, if (s.favorite) "Убрать из избранного" else "В избранное", onClick = onStar)
+        if (onMore != null) IconBtn(Icons.More, C.N500, "Действия с сервером", onClick = onMore)
     }
 }
 
@@ -356,64 +362,105 @@ fun ServerSheet(frame: Frame, c: Commands, close: () -> Unit, all: () -> Unit) {
 }
 
 @Composable
-fun AddSheet(prefill: String, c: Commands, close: () -> Unit, scan: () -> Unit, manual: () -> Unit) {
+fun AddSheet(source: Sheet.Add, imported: Saved?, c: Commands, close: () -> Unit, scan: () -> Unit, manual: () -> Unit) {
     val context = LocalContext.current
-    var text by remember { mutableStateOf(prefill) }
+    var text by remember(source) { mutableStateOf(source.text) }
+    var waiting by remember(source) { mutableStateOf<Long?>(null) }
+    var problem by remember(source) { mutableStateOf<String?>(null) }
+    fun submit(value: String) {
+        if (waiting != null) return
+        text = value
+        problem = null
+        val id = android.os.SystemClock.elapsedRealtimeNanos()
+        waiting = id
+        c("import", "text" to value, "attempt" to id)
+    }
+    LaunchedEffect(source) {
+        if (source.scanned) submit(source.text)
+    }
+    LaunchedEffect(imported, waiting) {
+        if (imported != null && imported.attempt == waiting) {
+            waiting = null
+            if (imported.ok) close() else problem = imported.text
+        }
+    }
+    LaunchedEffect(waiting) {
+        if (waiting == null) return@LaunchedEffect
+        delay(12_000)
+        waiting = null
+        problem = "Нет ответа от движка. Проверьте список серверов или повторите попытку."
+    }
     val verdict = verdict(text)
+    val busy = waiting != null
+    val large = LocalDensity.current.fontScale >= 1.25f
     BlissSheet(close) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 14.dp)) {
-            Text("Добавить", style = T.sheet)
-        }
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AddTile(Icons.Clip, "Вставить", "из буфера обмена", Modifier.weight(1f)) {
-                // Read only now, on the tap: Android shows a banner for every read.
-                val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
-                val pasted = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-                if (!pasted.isNullOrBlank()) { c("import", "text" to pasted); close() }
+        Column(Modifier.weight(1f, fill = false).scrollsInSheet().verticalScroll(rememberScrollState())) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 14.dp)) {
+                Text("Добавить", style = T.sheet)
             }
-            AddTile(Icons.Qr, "QR-код", "камерой или с фото", Modifier.weight(1f), onClick = scan)
-        }
-        Text("или вставьте сюда", style = T.small.copy(color = C.N400), modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp))
-        BasicTextField(
-            text, { text = it }, singleLine = true,
-            textStyle = T.body, cursorBrush = SolidColor(C.Accent),
-            modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(16.dp))
-                .background(C.Sunk).border(if (text.isEmpty()) 1.dp else 1.5.dp,
-                    if (text.isEmpty()) Color(0x1AEFE8F5) else C.Accent.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
-                .padding(horizontal = 16.dp, vertical = 15.dp),
-            decorationBox = { inner ->
-                if (text.isEmpty()) Text("vless://, trojan://, ss://… или https://", style = T.body.copy(color = C.N500))
-                inner()
-            },
-        )
-        Text(verdict.first, style = T.small.copy(color = verdict.second), modifier = Modifier.padding(start = 20.dp, top = 8.dp, end = 20.dp))
-        Row(Modifier.padding(start = 12.dp, top = 6.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = manual).padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Ico(Icons.Plus, C.Accent, size = 18.dp)
-            Text("Нет ссылки? Заполнить вручную", style = T.small.copy(color = C.Accent), modifier = Modifier.padding(start = 8.dp))
+            @Composable fun Choices(tile: Modifier) {
+                AddTile(Icons.Clip, "Вставить", "из буфера обмена", tile, enabled = !busy) {
+                    // Read only now, on the tap: Android shows a banner for every read.
+                    val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
+                    val pasted = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+                    if (!pasted.isNullOrBlank()) submit(pasted) else problem = "В буфере обмена нет текста"
+                }
+                AddTile(Icons.Qr, "QR-код", "камерой или с фото", tile, enabled = !busy, onClick = scan)
+            }
+            if (large) {
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Choices(Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Choices(Modifier.weight(1f))
+                }
+            }
+            Text("или вставьте сюда", style = T.small.copy(color = C.N400), modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp))
+            BasicTextField(
+                text, { text = it; problem = null }, singleLine = true, readOnly = busy,
+                textStyle = T.body, cursorBrush = SolidColor(C.Accent),
+                modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(16.dp))
+                    .background(C.Sunk).border(if (text.isEmpty()) 1.dp else 1.5.dp,
+                        if (text.isEmpty()) Color(0x1AEFE8F5) else C.Accent.copy(alpha = 0.55f), RoundedCornerShape(16.dp)),
+                decorationBox = { inner ->
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 15.dp)) {
+                        if (text.isEmpty()) Text("vless://, trojan://, ss://… или https://", style = T.body.copy(color = C.N500))
+                        inner()
+                    }
+                },
+            )
+            Text(problem ?: verdict.first, style = T.small.copy(color = if (problem != null) C.BadText else verdict.second),
+                modifier = Modifier.padding(start = 20.dp, top = 8.dp, end = 20.dp))
+            Row(Modifier.padding(start = 12.dp, top = 6.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = !busy, onClick = manual).padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Ico(Icons.Plus, C.Accent, size = 18.dp)
+                Text("Нет ссылки? Заполнить вручную", style = T.small.copy(color = C.Accent), modifier = Modifier.padding(start = 8.dp))
+            }
         }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Btn("Отмена", accent = false, modifier = Modifier.weight(1f), onClick = close)
-            Btn("Добавить", modifier = Modifier.weight(1.4f), enabled = verdict.third) { c("import", "text" to text); close() }
+            Btn(if (busy) "Добавляю…" else "Добавить", modifier = Modifier.weight(1.4f),
+                enabled = verdict.third && !busy) { submit(text) }
         }
     }
 }
 
 /** One of the add sheet's two big ways in: the clipboard, a QR code. */
 @Composable
-private fun AddTile(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, hint: String, modifier: Modifier, onClick: () -> Unit) {
+private fun AddTile(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, hint: String, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
     Row(
-        modifier.height(72.dp).clip(RoundedCornerShape(20.dp)).background(C.Tint)
+        modifier.heightIn(min = 72.dp).clip(RoundedCornerShape(20.dp)).background(C.Tint)
             .border(1.dp, Color(0x1AEFE8F5), RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick).padding(horizontal = 12.dp),
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(C.Accent.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
             Ico(icon, C.Accent)
         }
         Column(Modifier.padding(start = 12.dp)) {
-            Text(title, style = T.body.copy(fontWeight = FontWeight.Bold), maxLines = 1)
-            Text(hint, style = T.tiny.copy(fontSize = 12.sp), maxLines = 2)
+            Text(title, style = T.body.copy(fontWeight = FontWeight.Bold))
+            Text(hint, style = T.tiny.copy(fontSize = 12.sp))
         }
     }
 }

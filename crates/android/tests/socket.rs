@@ -28,6 +28,12 @@ fn the_screens_drive_the_engine_over_its_socket() {
     let dir = std::env::temp_dir().join(format!("bliss-socket-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    // Import must work before the first tunnel, even if spawning the bundled
+    // executable would stall. A version query leaves a marker.
+    use std::os::unix::fs::PermissionsExt;
+    let bundled = dir.join("libxray.so");
+    std::fs::write(&bundled, "#!/bin/sh\ntouch \"$0.probed\"\n").unwrap();
+    std::fs::set_permissions(&bundled, std::fs::Permissions::from_mode(0o755)).unwrap();
     let socket = dir.join("engine.sock");
     bliss::engine::start(bliss::engine::Paths {
         files: dir.clone(),
@@ -68,13 +74,39 @@ fn the_screens_drive_the_engine_over_its_socket() {
     assert_eq!(first["rules"][0]["name"], "Локальная сеть");
 
     let link = "vless://11111111-2222-3333-4444-555555555555@203.0.113.7:443?security=reality&sni=www.example.net&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&fp=chrome&type=tcp#Test";
-    send(&serde_json::json!({"cmd": "import", "text": link}).to_string());
+    send(&serde_json::json!({"cmd": "import", "text": link, "attempt": 42}).to_string());
     let added = wait_for(&mut frames, "the server", |f| {
         f["servers"].as_array().is_some_and(|s| s.len() == 1)
     });
     assert_eq!(added["servers"][0]["name"], "Test");
     assert_eq!(added["servers"][0]["kind"], "VLESS · REALITY");
     assert_eq!(added["current"], 0);
+    assert!(!dir.join("libxray.so.probed").exists());
+    assert_eq!(added["imported"]["attempt"], 42);
+    assert_eq!(added["imported"]["ok"], true);
+    send(r#"{"cmd":"import","text":"socks://","attempt":43}"#);
+    let refused = wait_for(&mut frames, "invalid import", |f| {
+        f["imported"]["attempt"] == 43
+    });
+    assert_eq!(refused["imported"]["ok"], false);
+    assert_eq!(refused["servers"].as_array().unwrap().len(), 1);
+    // Block the temporary file used for an atomic save. An unsuccessful
+    // import must not appear in the list or leak into a later save.
+    let blocked = dir.join("bliss.toml.new");
+    std::fs::create_dir(&blocked).unwrap();
+    send(r#"{"cmd":"import","text":"socks://203.0.113.21:10808#Unwritten","attempt":44}"#);
+    let failed = wait_for(&mut frames, "failed save", |f| {
+        f["imported"]["attempt"] == 44
+    });
+    assert_eq!(failed["imported"]["ok"], false);
+    assert!(
+        failed["imported"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("сохранить")
+    );
+    assert_eq!(failed["servers"].as_array().unwrap().len(), 1);
+    std::fs::remove_dir(&blocked).unwrap();
     assert!(
         !added.to_string().contains("11111111"),
         "a frame carried the link"
@@ -127,5 +159,6 @@ fn the_screens_drive_the_engine_over_its_socket() {
     let profile = std::fs::read_to_string(dir.join("bliss.toml")).unwrap();
     assert!(profile.contains("enabled = false"), "{profile}");
     assert!(profile.contains("203.0.113.7"), "{profile}");
+    assert!(!profile.contains("Unwritten"));
     let _ = std::fs::remove_dir_all(&dir);
 }

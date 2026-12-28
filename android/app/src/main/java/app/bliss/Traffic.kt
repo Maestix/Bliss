@@ -83,7 +83,7 @@ fun Traffic(frame: Frame, c: Commands, back: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp)) {
         Row(Modifier.height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconBtn(Icons.Back, C.N300, "Назад", back)
+            IconBtn(Icons.Back, C.N300, "Назад", onClick = back)
             Column {
                 Text("Трафик", style = T.title.copy(fontSize = 22.sp))
                 Text("${plural(frame.numbers.active.toLong(), "соединение", "соединения", "соединений")} сейчас · ${frame.numbers.opened} за сессию",

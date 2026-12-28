@@ -28,7 +28,15 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
 .field::placeholder { color: #5a506a; }
 .field:focus { box-shadow: inset 0 0 0 1px rgba(238, 130, 196, .45); }
 * { -webkit-tap-highlight-color: transparent; }
-:focus { outline: none; }
+:where(button) {
+  appearance: none; border: 0; padding: 0; background: transparent;
+  color: inherit; font: inherit; text-align: inherit;
+}
+button:focus-visible, select:focus-visible, .quiet-act:focus-within {
+  outline: 2px solid var(--color-accent); outline-offset: -2px;
+}
+.qr-file { position:absolute; width:1px; height:1px; clip-path:inset(50%); }
+.short-label { display: none; }
 
 /* Every state change fades. Without this the interface snaps between states,
    which reads as a series of glitches rather than as one thing responding.
@@ -132,6 +140,7 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
   .listen { display: none; }
   .head-hint { display: none; }
   .squeeze { display: none; }
+  .short-label { display: inline; }
   .stats-card { width: 190px; }
 }
 
@@ -833,7 +842,12 @@ button.pick:hover,select.pick:hover,.process-head:hover,.warning-fold:hover {bac
 .shell .icon-btn svg {width:17px;height:17px;}
 .shell .srv-tools,.shell .srv-star,.shell .rule-tools {opacity:.82;}
 .shell .srv:hover .srv-tools,.shell .srv-star.on,.shell .rule-row:hover .rule-tools {opacity:1;}
-.server-id {display:flex;flex-direction:column;gap:4px;min-width:0;font-size:14px;}
+.server-id {display:flex;flex-direction:column;gap:4px;min-width:0;font-size:14px;cursor:pointer;}
+.server-confirm {
+  grid-column: 2 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+}
+.server-confirm button { min-height: 32px; }
+.server-confirm .danger { color: #f2a7ad; background-color: rgba(229,107,111,.12); }
 .server-id>* {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .server-id small {font:12px/1.25 Consolas,monospace;color:var(--color-neutral-500);}
 .empty-hint {padding:18px 10px;color:var(--color-neutral-500);font-size:14px;}

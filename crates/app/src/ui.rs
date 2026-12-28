@@ -404,6 +404,18 @@ struct SubDraft {
 /// a Blitz build would need these keys some other way.
 const KEY_LISTENER: &str = r#"
 window.addEventListener("keydown", (event) => {
+    if (event.key === "Tab") {
+        const modal = document.querySelector("[data-modal]");
+        if (!modal) return;
+        const items = Array.from(modal.querySelectorAll("button, input, select, textarea, a[href], [tabindex]"))
+            .filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length);
+        const i = items.indexOf(document.activeElement);
+        if (i < 0 || i === (event.shiftKey ? 0 : items.length - 1)) {
+            event.preventDefault();
+            items[event.shiftKey ? items.length - 1 : 0]?.focus();
+        }
+        return;
+    }
     if (event.key === "Escape") {
         dioxus.send("escape");
         return;
@@ -2047,8 +2059,10 @@ fn NavItem(
         (false, false) => "nav-item disabled",
     };
     rsx! {
-        div {
+        button {
             class: "{class}",
+            disabled: !enabled,
+            aria_current: if active { "page" } else { "false" },
             style: "display:flex;align-items:center;gap:9px;padding:9px 10px;\
                     border-radius:12px;font-size:14px",
             onclick: move |e| if enabled { onclick.call(e) },
@@ -2347,8 +2361,9 @@ fn StatusCards(frame: Frame) -> Element {
                         border-radius:12px;box-shadow:var(--shadow-sm)",
                 div {
                     style: "flex:none;display:flex;flex-direction:column;align-items:center;gap:11px",
-                    div {
+                    button {
                         class: "ring",
+                        aria_label: if on { "Отключить" } else { "Подключить" },
                         style: "width:78px;height:78px;flex:none;border-radius:50%;display:grid;\
                                 place-items:center;border:1px solid {tone};\
                                 box-shadow:0 0 34px {outer}, inset 0 0 20px {inner}",
@@ -2523,8 +2538,11 @@ fn TunSwitch(tun: crate::engine::TunView) -> Element {
     };
 
     rsx! {
-        div {
+        button {
             class: "{class}",
+            role: "switch",
+            aria_checked: "{tun.on}",
+            aria_label: "TUN",
             style: "flex:none;display:flex;align-items:center",
             title,
             onclick: {
@@ -2872,6 +2890,7 @@ fn ImportForm(
                     class: "field",
                     r#type: "text",
                     value: "{link}",
+                    aria_label: "{placeholder}",
                     placeholder: "{placeholder}",
                     autocomplete: "off",
                     spellcheck: "false",
@@ -2930,7 +2949,7 @@ fn ImportForm(
                     input {
                         r#type: "file",
                         accept: "image/*",
-                        style: "display:none",
+                        class: "qr-file",
                         onchange: read_picture,
                     }
                     crate::icons::Qr { size: 14, color: ACCENT }
@@ -2981,8 +3000,9 @@ fn TabBar(mut tab: Signal<Tab>, meta: Element) -> Element {
             style: "flex:none;height:30px;overflow:hidden;display:flex;flex-wrap:wrap;\
                     align-items:center;align-content:flex-start;gap:6px",
             for one in [Tab::Traffic, Tab::Actions] {
-                div {
+                button {
                     key: "{one.key()}",
+                    aria_pressed: "{tab() == one}",
                     class: if tab() == one { "tab active" } else { "tab" },
                     style: "flex:none;padding:5px 12px;border-radius:4px;\
                             font:700 14.5px/1.35 var(--font-heading)",
@@ -3113,7 +3133,7 @@ fn Servers(frame: Frame) -> Element {
                     style: "margin-left:auto;flex:none;align-self:center;display:flex;gap:8px",
                     title: "Проверить отклик: TCP-рукопожатие до сервера, мимо туннеля",
                     Button {
-                        squeeze: true,
+                        compact_label: "Отклик",
                         label: if probing { "Проверяю…" } else { "Проверить отклик" },
                         enabled: !probing && !none,
                         onclick: {
@@ -3127,7 +3147,7 @@ fn Servers(frame: Frame) -> Element {
                     style: "flex:none;align-self:center",
                     title: "Проверить доступ: открыть страницу через каждый сервер — дольше, но точнее",
                     Button {
-                        squeeze: true,
+                        compact_label: "Доступ",
                         label: if checks { "Проверяю доступ…" } else { "Проверить доступ" },
                         enabled: !checks && !none,
                         onclick: move |_| controller.send(Command::CheckAll),
@@ -3210,8 +3230,8 @@ fn visible_servers(rows: &[crate::engine::ServerRow], filter: usize, order: usiz
 /// there is nothing to reload — so the row does not pretend to be instant.
 #[component]
 fn ServerList(frame: Frame) -> Element {
-    // A delete clicked once, by the row's place in the list; the second deletes.
-    let armed = use_signal(|| None::<usize>);
+    // A refresh can put a different server at the same index.
+    let armed = use_signal(|| None::<(usize, String)>);
     let filter = SERVER_FILTER();
     let order = SERVER_ORDER();
     let pick_label = if frame.picking {
@@ -3338,9 +3358,10 @@ fn ServerList(frame: Frame) -> Element {
                     // A subscription's servers sit under its name, closed
                     // unless the server in use is among them.
                     if let Some((id, name)) = section.group.clone() {
-                        div {
+                        button {
                             key: "head-{id}",
                             class: "group-head",
+                            aria_expanded: "{section.open}",
                             style: "display:flex;align-items:center;gap:9px;margin-top:4px;\
                                     padding:9px 10px;border-radius:4px",
                             onclick: {
@@ -3562,10 +3583,11 @@ fn ActionCard(
         "color:var(--color-neutral-700)"
     };
     rsx! {
-        div {
+        button {
             // The resting tint and the hover are `.act-card` in app.css. Inline,
             // the tint outranked the hover, and the cards gave no sign of life.
             class: if enabled { "act act-card" } else { "act act-card disabled" },
+            disabled: !enabled,
             style: "display:flex;align-items:center;gap:11px;padding:12px;border-radius:12px;{tone}",
             onclick: move |e| if enabled { onclick.call(e) },
             {icon}
@@ -3586,11 +3608,9 @@ fn Button(
     label: String,
     enabled: bool,
     onclick: EventHandler<MouseEvent>,
-    /// The label gives way in a narrow window (`.squeeze` in app.css) and
-    /// the icon stays: for a screen heading's buttons, which otherwise ran
-    /// under the window's own at 880px.
+    /// Short text for the server checks in narrow windows.
     #[props(default)]
-    squeeze: bool,
+    compact_label: String,
 ) -> Element {
     let tone = if enabled {
         "color:var(--color-neutral-200);box-shadow:inset 0 0 0 1px rgba(238,130,196,.35)"
@@ -3598,14 +3618,17 @@ fn Button(
         "color:var(--color-neutral-700);box-shadow:inset 0 0 0 1px rgba(239,232,245,.07)"
     };
     rsx! {
-        div {
+        button {
             class: if enabled { "act" } else { "act disabled" },
+            disabled: !enabled,
+            aria_label: "{label}",
             style: "display:inline-flex;align-items:center;gap:7px;padding:6px 13px;border-radius:4px;\
                     font-size:14px;white-space:nowrap;flex:none;{tone}",
             onclick: move |e| if enabled { onclick.call(e) },
             {icon}
-            if squeeze {
+            if !compact_label.is_empty() {
                 span { class: "squeeze", "{label}" }
+                span { class: "short-label", "{compact_label}" }
             } else {
                 "{label}"
             }
@@ -3626,7 +3649,7 @@ fn QuietButton(
     onclick: EventHandler<MouseEvent>,
 ) -> Element {
     rsx! {
-        span { class: "quiet-act", title, onclick: move |e| onclick.call(e),
+        button { class: "quiet-act", title, onclick: move |e| onclick.call(e),
             {icon}
             "{label}"
         }
@@ -4408,8 +4431,11 @@ fn rule_count(view: &crate::engine::RoutingView) -> Vec<String> {
 fn RuleSwitch(at: usize, on: bool) -> Element {
     let controller = use_context::<Controller>();
     rsx! {
-        div {
+        button {
             class: if on { "rule-switch on" } else { "rule-switch" },
+            role: "switch",
+            aria_label: "Правило {at + 1}",
+            aria_checked: "{on}",
             title: if on { "Правило работает — выключить" } else { "Правило выключено — включить" },
             onclick: move |e: MouseEvent| {
                 e.stop_propagation();
@@ -4629,8 +4655,9 @@ fn RuleList(view: crate::engine::RoutingView, vpn: bool, matched: Option<usize>)
                     "Всё остальное"
                 }
                 for action in actions(vpn, view.fallback) {
-                    span {
+                    button {
                         key: "{action_key(action)}",
+                        aria_pressed: "{action == view.fallback}",
                         class: choice_class("pill-choice", action == view.fallback, action),
                         onclick: {
                             let controller = controller.clone();
@@ -6539,9 +6566,11 @@ fn IconButton(
         (true, false) => "icon-btn",
     };
     rsx! {
-        div {
+        button {
             class: "{class}",
             title: "{title}",
+            aria_label: "{title}",
+            disabled: !enabled,
             onclick: move |e: MouseEvent| {
                 e.stop_propagation();
                 if enabled {
@@ -7038,6 +7067,9 @@ fn RuleEditor(draft: Draft, vpn: bool) -> Element {
             onclick: move |_| *DRAFT.write() = None,
             div {
                 class: "dialog-card",
+                role: "dialog",
+                aria_modal: "true",
+                aria_label: "{heading}",
                 onclick: move |e: MouseEvent| e.stop_propagation(),
                 div { style: "flex:none;display:flex;align-items:center;gap:10px",
                     span {
@@ -7093,8 +7125,9 @@ fn RuleEditor(draft: Draft, vpn: bool) -> Element {
                         // dialog is narrower than four in the default window.
                         div { style: "display:flex;flex-wrap:wrap;gap:8px",
                             for action in actions(vpn, draft.action) {
-                                div {
+                                button {
                                     key: "{action_key(action)}",
+                                    aria_pressed: "{action == draft.action}",
                                     class: choice_class("seg-choice", action == draft.action, action),
                                     onclick: move |_| {
                                         if let Some(open) = DRAFT.write().as_mut() {
@@ -7360,6 +7393,7 @@ fn FormInput(
                 class: "field",
                 r#type: "text",
                 value: "{value}",
+                aria_label: "{label}",
                 placeholder: "{placeholder}",
                 autocomplete: "off",
                 spellcheck: "false",
@@ -7383,8 +7417,9 @@ fn FormPills(
             span { style: LABEL, "{label}" }
             div { style: "display:flex;flex-wrap:wrap;gap:6px",
                 for (choice, shown) in choices {
-                    div {
+                    button {
                         key: "{choice}",
+                        aria_pressed: "{value == choice}",
                         class: if value == choice { "pill-choice on pick" } else { "pill-choice" },
                         onclick: move |_| set_field(field, choice.to_owned()),
                         "{shown}"
@@ -7460,6 +7495,13 @@ fn ServerFormDialog(draft: FormDraft, saved: Option<crate::engine::Added>) -> El
             onclick: move |_| *FORM.write() = None,
             div {
                 class: "dialog-card",
+                role: "dialog",
+                aria_modal: "true",
+                aria_label: "{heading}",
+                tabindex: "-1",
+                onmounted: move |e: MountedEvent| async move {
+                    let _ = e.data().set_focus(true).await;
+                },
                 onclick: move |e: MouseEvent| e.stop_propagation(),
                 div { style: "flex:none;display:flex;align-items:center;gap:10px",
                     span {
@@ -7573,8 +7615,9 @@ fn ServerFormDialog(draft: FormDraft, saved: Option<crate::engine::Added>) -> El
                         }}
                     }
 
-                    div {
+                    button {
                         class: "check-row",
+                        aria_expanded: "{more}",
                         style: "flex:none;display:flex;align-items:center;gap:8px;margin:0 -10px;\
                                 padding:7px 10px;border-radius:4px;font-size:13.5px;\
                                 color:var(--color-neutral-400)",
@@ -7694,6 +7737,13 @@ fn CardDialog(card: crate::engine::Card) -> Element {
             onclick: close.clone(),
             div {
                 class: "dialog-card",
+                role: "dialog",
+                aria_modal: "true",
+                aria_label: "{card.title}",
+                tabindex: "-1",
+                onmounted: move |e: MountedEvent| async move {
+                    let _ = e.data().set_focus(true).await;
+                },
                 onclick: move |e: MouseEvent| e.stop_propagation(),
                 div { style: "flex:none;display:flex;align-items:center;gap:10px;min-width:0",
                     span {
@@ -8043,17 +8093,20 @@ fn server_sections(
     sections
 }
 
-/// One server: a click switches to it, the bin deletes it after a second click.
+/// A click selects a server. Deletion requires a separate confirmation.
 #[component]
 fn ServerLine(
     index: usize,
     server: crate::engine::ServerRow,
     grouped: bool,
-    mut armed: Signal<Option<usize>>,
+    mut armed: Signal<Option<(usize, String)>>,
 ) -> Element {
     let controller = use_context::<Controller>();
     let select = controller.clone();
-    let arming = armed() == Some(index);
+    let arming = armed
+        .read()
+        .as_ref()
+        .is_some_and(|(at, tag)| *at == index && tag == &server.tag);
     let grid = server_grid();
     let tag = server.tag.clone();
     let star = controller.clone();
@@ -8062,9 +8115,7 @@ fn ServerLine(
     // Indented under its subscription's name. Always present, so a changing
     // value is all the renderer ever sees here (the note at the top).
     let left = if grouped { 30 } else { 10 };
-    let title = if arming {
-        "Нажмите ещё раз, чтобы удалить"
-    } else if server.group.is_some() {
+    let title = if server.group.is_some() {
         "Удалить — вернётся при обновлении подписки"
     } else {
         "Удалить"
@@ -8079,67 +8130,87 @@ fn ServerLine(
                     border-radius:4px",
             onclick: move |_| select.send(Command::Select(index)),
             onmouseleave: move |_| {
-                if armed() == Some(index) {
+                if arming {
                     armed.set(None);
                 }
             },
-            div { class:"server-id",
+            onkeydown: move |e: KeyboardEvent| {
+                if arming && e.key() == Key::Escape {
+                    armed.set(None);
+                }
+            },
+            button { class:"server-id", aria_pressed: "{server.current}",
                 span { title:"{server.tag}", "{server.tag}" }
                 small { title:"{server.addr}", "{server.addr}" }
             }
-            span {
-                style: "overflow:hidden;white-space:nowrap;font-size:13px;color:var(--color-neutral-500)",
-                title: "{server.detail}",
-                "{server.kind}"
-            }
-            span {
-                style: "text-align:right;font-size:13.5px;\
-                        font-variant-numeric:tabular-nums;color:{reach_tone(&server)}",
-                title: "{reach_title(&server)}",
-                "{reach_text(&server)}"
-            }
-            div { style: "display:flex;justify-content:flex-end;gap:4px",
-            // Shown in full on a starred server, as the bin is on a hovered row.
-            div { class: if favorite { "srv-star on" } else { "srv-star" },
-                IconButton {
-                    title: if favorite { "Убрать из избранного" } else { "В избранное — выше всех в списке" },
-                    enabled: true,
-                    onclick: move |_| {
-                        star.send(Command::Favorite { index, tag: star_tag.clone(), on: !favorite });
-                    },
-                    icon: rsx! {
-                        crate::icons::Star { size: 17, color: if favorite { ACCENT } else { MUTED }, filled: favorite }
-                    },
-                }
-            }
-            div { class: "srv-tools",
-                IconButton {
-                    title: "Подробнее: все поля, ссылка, QR-код",
-                    enabled: true,
-                    onclick: {
-                        let controller = controller.clone();
-                        let tag = tag.clone();
-                        move |_| controller.send(Command::ServerCard { index, tag: tag.clone() })
-                    },
-                    icon: rsx! { crate::icons::Info { size: 17, color: MUTED } },
-                }
-                IconButton {
-                    title,
-                    enabled: true,
-                    danger: true,
-                    onclick: move |_| {
-                        if armed() == Some(index) {
+            if arming {
+                div {
+                    class: "server-confirm",
+                    onclick: move |e| e.stop_propagation(),
+                    button {
+                        class: "quiet-act danger",
+                        aria_label: "Удалить сервер {server.tag}",
+                        onclick: move |_| {
                             armed.set(None);
                             controller.send(Command::DeleteServer { index, tag: tag.clone() });
-                        } else {
-                            armed.set(Some(index));
-                        }
-                    },
-                    icon: rsx! {
-                        crate::icons::Trash { size: 17, color: if arming { BAD } else { MUTED } }
-                    },
+                        },
+                        "Удалить сервер"
+                    }
+                    button {
+                        class: "quiet-act",
+                        autofocus: true,
+                        onclick: move |_| armed.set(None),
+                        "Отмена"
+                    }
                 }
-            }
+            } else {
+                span {
+                    style: "overflow:hidden;white-space:nowrap;font-size:13px;color:var(--color-neutral-500)",
+                    title: "{server.detail}",
+                    "{server.kind}"
+                }
+                span {
+                    style: "text-align:right;font-size:13.5px;\
+                            font-variant-numeric:tabular-nums;color:{reach_tone(&server)}",
+                    title: "{reach_title(&server)}",
+                    "{reach_text(&server)}"
+                }
+                div { style: "display:flex;justify-content:flex-end;gap:4px",
+                    // Shown in full on a starred server, as the bin is on a hovered row.
+                    div { class: if favorite { "srv-star on" } else { "srv-star" },
+                        IconButton {
+                            title: if favorite { "Убрать из избранного" } else { "В избранное — выше всех в списке" },
+                            enabled: true,
+                            onclick: move |_| {
+                                star.send(Command::Favorite { index, tag: star_tag.clone(), on: !favorite });
+                            },
+                            icon: rsx! {
+                                crate::icons::Star { size: 17, color: if favorite { ACCENT } else { MUTED }, filled: favorite }
+                            },
+                        }
+                    }
+                    div { class: "srv-tools",
+                        IconButton {
+                            title: "Подробнее: все поля, ссылка, QR-код",
+                            enabled: true,
+                            onclick: {
+                                let controller = controller.clone();
+                                let tag = tag.clone();
+                                move |_| controller.send(Command::ServerCard { index, tag: tag.clone() })
+                            },
+                            icon: rsx! { crate::icons::Info { size: 17, color: MUTED } },
+                        }
+                        IconButton {
+                            title,
+                            enabled: true,
+                            danger: true,
+                            onclick: move |_| armed.set(Some((index, tag.clone()))),
+                            icon: rsx! {
+                                crate::icons::Trash { size: 17, color: MUTED }
+                            },
+                        }
+                    }
+                }
             }
         }
     }
@@ -8290,7 +8361,7 @@ fn SubscriptionCard(row: crate::engine::SubscriptionRow) -> Element {
             div { style: "flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:4px",
                 span { style: "font-size:15px;font-weight:700", "{elide(&row.name, 44)}" }
                 span {
-                    style: "font-size:12.5px;color:var(--color-neutral-600);\
+                    style: "font-size:12.5px;color:var(--color-neutral-500);\
                             font-family:ui-monospace,Consolas,monospace",
                     "{row.shown_url}"
                 }
@@ -8439,6 +8510,9 @@ fn SubscriptionEditor(draft: SubDraft) -> Element {
             onclick: move |_| *SUB_DRAFT.write() = None,
             div {
                 class: "dialog-card",
+                role: "dialog",
+                aria_modal: "true",
+                aria_label: "Подписка",
                 onclick: move |e: MouseEvent| e.stop_propagation(),
                 div { style: "flex:none;display:flex;align-items:center;gap:10px",
                     span {
@@ -9095,8 +9169,11 @@ fn CheckRow(
         (true, false) => "check-row",
     };
     rsx! {
-        div {
+        button {
             class: "{class}",
+            disabled: !enabled,
+            role: "switch",
+            aria_checked: "{checked}",
             style: "display:flex;align-items:flex-start;gap:11px;margin:0 -10px;padding:9px 10px;\
                     border-radius:4px",
             onclick: move |e| if enabled { onclick.call(e) },

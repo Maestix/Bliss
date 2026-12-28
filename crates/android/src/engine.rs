@@ -625,6 +625,7 @@ struct Engine {
     card: Option<crate::protocol::CardView>,
     /// The answer to the last save of the server form (`Frame::saved`).
     saved: Option<crate::protocol::Saved>,
+    imported: Option<crate::protocol::Saved>,
     /// The phone's network, as the service last said.
     network: Option<crate::networks::Seen>,
     /// What the network asks of the service (`Frame::wish`).
@@ -726,6 +727,7 @@ impl Engine {
             journals: 0,
             card: None,
             saved: None,
+            imported: None,
             network: None,
             wish: None,
             wishes: 0,
@@ -751,7 +753,11 @@ impl Engine {
         mut commands: mpsc::UnboundedReceiver<Cmd>,
         mut watching: watch::Receiver<usize>,
     ) {
-        self.version = settle_engine(&self.paths).await;
+        // Comparing two engines requires a probe. With just the bundled one,
+        // defer it until first use: even spawning a child can block on Android.
+        if self.paths.own_engine().is_file() {
+            self.version = settle_engine(&self.paths).await;
+        }
         self.publish();
         self.refresh_stale();
         let mut ticker = tokio::time::interval(Duration::from_secs(1));
@@ -1058,7 +1064,7 @@ impl Engine {
     fn ui(&mut self, command: UiCommand) {
         match command {
             UiCommand::Hello { .. } => {}
-            UiCommand::Import { text } => self.import(&text),
+            UiCommand::Import { text, attempt } => self.import_attempt(&text, attempt),
             UiCommand::Select { index, key } => {
                 if let Some(index) = self.place_of(index, key.as_deref()) {
                     // A server picked by hand is the person's choice.
@@ -1688,15 +1694,30 @@ impl Engine {
         self.warnings = self.router().warnings;
     }
 
+    #[cfg(test)]
     fn import(&mut self, text: &str) {
+        self.import_attempt(text, 0);
+    }
+
+    fn import_attempt(&mut self, text: &str, attempt: u64) {
+        let (ok, text, bad) = match self.import_links(text) {
+            Ok(message) => (true, message, false),
+            Err((message, bad)) => (false, message, bad),
+        };
+        if ok || attempt == 0 {
+            self.toast(&text, bad, false);
+        }
+        self.imported = Some(crate::protocol::Saved { attempt, ok, text });
+    }
+
+    fn import_links(&mut self, text: &str) -> Result<String, (String, bool)> {
         let text = text.trim();
         if text.is_empty() {
-            return;
+            return Err(("Вставьте ссылку на сервер или подписку".into(), true));
         }
         if text.starts_with("https://") || text.starts_with("http://") {
             let Ok(url) = reqwest::Url::parse(text.lines().next().unwrap_or(text).trim()) else {
-                self.toast("Адрес подписки не читается", true, false);
-                return;
+                return Err(("Адрес подписки не читается".into(), true));
             };
             if self
                 .profile
@@ -1704,8 +1725,7 @@ impl Engine {
                 .iter()
                 .any(|s| s.url == url.as_str())
             {
-                self.toast("Эта подписка уже есть", false, false);
-                return;
+                return Err(("Эта подписка уже есть".into(), false));
             }
             let id = format!("s{}", now_ms());
             let name = url.host_str().unwrap_or("подписка").to_owned();
@@ -1717,10 +1737,16 @@ impl Engine {
                 usage: None,
                 renamed: false,
             });
-            self.save();
+            if !self.save() {
+                self.profile.subscriptions.pop();
+                return Err((
+                    "Не удалось сохранить подписку. Проверьте свободное место.".into(),
+                    true,
+                ));
+            }
             self.refresh(&id);
             self.achieve(Event::Subscription);
-            return;
+            return Ok("Подписка добавлена".into());
         }
         let found = subscription::links_in(text);
         let mut added = 0;
@@ -1759,14 +1785,21 @@ impl Engine {
             } else {
                 "Здесь нет ссылки на сервер или подписку".to_owned()
             };
-            self.toast(&why, known == 0 || full, false);
-            return;
+            return Err((why, known == 0 || full));
         }
+        let previous = self.selected.clone();
         if self.selected.is_none() {
             // The first of them: it is the one on top of what was added.
             self.selected = self.profile.servers.get(first).map(|e| e.link.clone());
         }
-        self.save();
+        if !self.save() {
+            self.profile.servers.truncate(first);
+            self.selected = previous;
+            return Err((
+                "Не удалось сохранить серверы. Проверьте свободное место.".into(),
+                true,
+            ));
+        }
         self.reparse();
         let text = if added == 1 {
             let name = self
@@ -1782,8 +1815,8 @@ impl Engine {
                 plural(added, "сервер", "сервера", "серверов")
             )
         };
-        self.toast(&text, false, false);
         self.ping_all();
+        Ok(text)
     }
 
     fn refresh(&mut self, id: &str) {
@@ -3155,13 +3188,14 @@ impl Engine {
             });
         if let Err(e) = &result {
             tracing::error!("engine: the profile was not saved: {e}");
+            return false;
         }
         if let Some(link) = &self.selected {
             let _ = std::fs::write(self.paths.selected(), link);
         } else {
             let _ = std::fs::remove_file(self.paths.selected());
         }
-        result.is_ok()
+        true
     }
 
     fn record_usage(&mut self) {
@@ -3383,6 +3417,7 @@ impl Engine {
             wish_id: self.wishes,
             card: self.card.clone(),
             saved: self.saved.clone(),
+            imported: self.imported.clone(),
             achievements: self.achievements.view(),
         };
         let _ = self.frames.send(frame);
