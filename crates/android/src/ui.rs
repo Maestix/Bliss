@@ -1,17 +1,6 @@
-//! Words, for the few lines the engine writes itself: toasts and errors.
-//! Everything else the screens say is in the Kotlin side's resources.
+//! Public formatting helpers for Android callers.
 
-/// Russian plural agreement, as the desktop's `plural` in ui.rs: one, few,
-/// many by the last two digits.
-pub fn plural(n: u64, one: &str, few: &str, many: &str) -> String {
-    let word = match (n % 10, n % 100) {
-        (_, 11..=14) => many,
-        (1, _) => one,
-        (2..=4, _) => few,
-        _ => many,
-    };
-    format!("{n} {word}")
-}
+pub use crate::labels::plural;
 
 #[cfg(test)]
 mod tests {

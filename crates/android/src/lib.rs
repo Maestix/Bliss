@@ -15,6 +15,8 @@
 
 pub mod engine;
 pub mod geo;
+#[path = "../../app/src/labels.rs"]
+mod labels;
 pub mod logs;
 pub mod networks;
 pub mod protocol;
@@ -22,8 +24,7 @@ pub mod report;
 pub mod ui;
 mod usage;
 
-/// The desktop's subscription fetch and list reader, used as they are rather
-/// than copied: they need nothing of the desktop's but `plural` (ui.rs).
+/// Subscription fetching and list parsing shared with the desktop.
 #[path = "../../app/src/subscription.rs"]
 #[allow(dead_code)]
 pub mod subscription;

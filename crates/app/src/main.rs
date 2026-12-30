@@ -23,6 +23,7 @@ mod icons;
 mod instance;
 #[cfg(windows)]
 mod kill_switch;
+mod labels;
 mod logs;
 #[cfg(target_os = "linux")]
 mod no_xdo;

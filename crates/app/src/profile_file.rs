@@ -23,8 +23,8 @@ use bliss_proto::{
     Action, LinkError, Profile, Rule, ServerConfig, ServerEntry, Subscription, Unsupported,
 };
 
+use crate::labels::plural;
 use crate::subscription::Fetched;
-use crate::ui::plural;
 
 /// The most servers a profile holds, pasted and subscribed together. Every one
 /// is a row in a frame published twice a second and a socket in every sweep,

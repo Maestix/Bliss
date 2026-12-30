@@ -29,13 +29,13 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::geo;
+use crate::labels::plural;
 use crate::protocol::{
     ConnRow, Frame, GeoSource, GeoView, GroupRow, Numbers, RuleRow, ServerRow, Suggest, Toast,
     UiCommand, action_key, conditions, how_it_hides, kind,
 };
 use crate::rule_text;
 use crate::subscription;
-use crate::ui::plural;
 
 /// Where things are: the app's own folder, and the folder Android unpacked
 /// the APK's native libraries into — xray among them, as `libxray.so`.

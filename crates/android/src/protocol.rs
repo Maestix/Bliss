@@ -6,7 +6,7 @@
 //! open; otherwise names, kinds, hosts and numbers. Deleting and restoring
 //! is done by index on this side, so an undo needs no link either.
 
-use bliss_proto::{Flow, Protocol, Security, ServerConfig, TcpHeader, Transport};
+pub use crate::labels::{action_key, how_it_hides, kind};
 use serde::{Deserialize, Serialize};
 
 /// Everything the screens draw, as of one moment.
@@ -498,57 +498,6 @@ pub fn app_of(rule: &bliss_proto::Rule) -> Option<String> {
     only_app.then(|| rule.process[0].clone())
 }
 
-/// What a server is, in the fewest words the list has room for. The same
-/// words as the desktop's `kind` (crates/app/src/engine.rs).
-pub fn kind(server: &ServerConfig) -> String {
-    let name = server.protocol.name();
-    match (&server.security, &server.transport) {
-        (Security::None, _) | (_, Transport::Hysteria { .. }) => name.to_owned(),
-        (Security::Tls(_), _) => format!("{name} · TLS"),
-        (Security::Reality(_), _) => format!("{name} · REALITY"),
-    }
-}
-
-/// The same in full, as the desktop's `how_it_hides`.
-pub fn how_it_hides(server: &ServerConfig) -> String {
-    let mut parts = vec![server.protocol.name()];
-    match &server.transport {
-        Transport::Tcp {
-            header: TcpHeader::None,
-        }
-        | Transport::None => {}
-        Transport::Tcp {
-            header: TcpHeader::Http { .. },
-        } => parts.push("tcp-http"),
-        Transport::Hysteria { obfs, .. } => {
-            if obfs.is_some() {
-                parts.push("salamander");
-            }
-        }
-        other => parts.push(other.name()),
-    }
-    match (&server.security, &server.transport) {
-        (Security::None, _) | (_, Transport::Hysteria { .. }) => {}
-        (security, _) => parts.push(security.name()),
-    }
-    if let Protocol::Vless { flow, .. } = &server.protocol
-        && *flow != Flow::None
-    {
-        parts.push("vision");
-    }
-    parts.join(" · ")
-}
-
-/// The action's key, as the screens colour it.
-pub fn action_key(action: bliss_proto::Action) -> &'static str {
-    match action {
-        bliss_proto::Action::Proxy => "proxy",
-        bliss_proto::Action::Direct => "direct",
-        bliss_proto::Action::Block => "block",
-        bliss_proto::Action::Vpn => "vpn",
-    }
-}
-
 /// A rule's conditions in one line, for the list.
 pub fn conditions(rule: &bliss_proto::Rule) -> String {
     let mut parts: Vec<String> = Vec::new();
@@ -570,6 +519,7 @@ pub fn conditions(rule: &bliss_proto::Rule) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bliss_proto::ServerConfig;
 
     #[test]
     fn commands_read_as_the_screens_write_them() {

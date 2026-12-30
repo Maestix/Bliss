@@ -311,7 +311,7 @@ fn nothing_usable(text: &str, links: &Links) -> String {
     if links.foreign > 0 {
         return format!(
             "в списке {} — и все на протоколах, которых нет в xray-core",
-            crate::ui::plural(links.foreign as u64, "сервер", "сервера", "серверов")
+            crate::labels::plural(links.foreign as u64, "сервер", "сервера", "серверов")
         );
     }
     if links.broken > 0 {

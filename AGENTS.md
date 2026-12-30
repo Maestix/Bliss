@@ -92,8 +92,8 @@ The long-form plan, in Russian, lives outside the repo at
 | `crates/openvpn` | `bliss-openvpn` | the work VPN: the profile rewritten to serve bliss's rules (`profile.rs`), OpenVPN's interactive service and, on Linux, `pkexec` (`service.rs`), its management interface (`management.rs`), one connection from start to finish (`session.rs`) |
 | `crates/xray` | `bliss-xray` | xray config generation for every protocol and transport, written for the engine's version (`config.rs`), process supervision tied to bliss's life — a Job Object, on Linux the parent-death signal (`job.rs`) — GitHub downloader; `tests/engine.rs` carries every kind of link end to end through a real xray (§2) |
 | `crates/tun` | `bliss-tun` | stage 2: `wintun.dll` carried inside the binary (`lib.rs`), the adapter (`device.rs`; Linux's own TUN device, `linux_device.rs`), the machine's addresses and routes (`net.rs`; over netlink, `linux_net.rs`), packets turned into connections and flows (`stack.rs`), and the lookups answered with addresses read back as names, where bliss is the DNS server (`names.rs`, Android's only so far); `tests/netns.rs` carries a connection and a datagram through Linux's device in a namespace of its own (§2) |
-| `crates/app` | `bliss` (binary) | CLI (`main.rs`), engine thread (`engine.rs`), Dioxus window (`ui.rs`), Linux's tray (`tray_linux.rs`) and single window (`instance.rs`), the profile and every change the window makes to it (`profile_file.rs`), rule conditions as typed (`rule_text.rs`), subscriptions (`subscription.rs`), the rule sets' sources and fetch (`rule_sets.rs`, shared with the phone), bliss's own updates (`updates.rs`, shared with the phone), achievements (`achievements.rs`, shared with the phone), QR codes made and read (`qr.rs`), countries' names for geoip (`countries.rs`), starting with the session (`startup.rs`), log ring buffer (`logs.rs`), clipboard, the stand-ins that keep libxdo out of Linux's binary (`no_xdo.rs`, guarded by `tests/libraries.rs`) |
-| `crates/android` | `bliss-android` | the tunnel's engine on Android, `libbliss.so`: its own loop (`engine.rs`), the JSON-lines socket the screens use (`protocol.rs`, `tests/socket.rs`), the four JNI calls and the one back, `ownerOf` (`android.rs`), the rule sets fetched from GitHub (`geo.rs`), and the desktop's `subscription.rs`, `rule_sets.rs`, `rule_text.rs`, `updates.rs` and `achievements.rs` by `#[path]` — a change to any of them builds into the phone too; the app around it is the Gradle project in `android/` (docs/android-stack.md) |
+| `crates/app` | `bliss` (binary) | CLI (`main.rs`), engine thread (`engine.rs`), Dioxus window and tray (`ui.rs`), screens and shared controls (`ui/`), display labels (`labels.rs`, shared with the phone), Linux's tray (`tray_linux.rs`) and single window (`instance.rs`), the profile and every change the window makes to it (`profile_file.rs`), rule conditions as typed (`rule_text.rs`), subscriptions (`subscription.rs`), the rule sets' sources and fetch (`rule_sets.rs`, shared with the phone), bliss's own updates (`updates.rs`, shared with the phone), achievements (`achievements.rs`, shared with the phone), QR codes made and read (`qr.rs`), countries' names for geoip (`countries.rs`), starting with the session (`startup.rs`), log ring buffer (`logs.rs`), clipboard, the stand-ins that keep libxdo out of Linux's binary (`no_xdo.rs`, guarded by `tests/libraries.rs`) |
+| `crates/android` | `bliss-android` | the tunnel's engine on Android, `libbliss.so`: its own loop (`engine.rs`), the JSON-lines socket the screens use (`protocol.rs`, `tests/socket.rs`), the four JNI calls and the one back, `ownerOf` (`android.rs`), the rule sets fetched from GitHub (`geo.rs`), and the desktop's `labels.rs`, `subscription.rs`, `rule_sets.rs`, `rule_text.rs`, `updates.rs` and `achievements.rs` by `#[path]` — a change to any of them builds into the phone too; the app around it is the Gradle project in `android/` (docs/android-stack.md) |
 | `crates/spike` | `bliss-spike` | renderer measurement (WebView2 vs Blitz), not in `default-members`; build with `cargo build -p bliss-spike --profile spike`; results in `docs/spike-1.0-renderer.md` |
 
 **The seam:** `bliss-core` and `bliss-proto` never depend on `bliss-xray`; only
@@ -1083,10 +1083,10 @@ These cost the most time on this project. None of them announce themselves.
 **Style**
 
 - Libraries return `thiserror` errors; the binary renders them with `color-eyre`.
-- UI text is Russian with real plural agreement: use `plural` in `ui.rs` (and
+- UI text is Russian with real plural agreement: use `plural` in `labels.rs` (and
   `clipboard::lines` for line counts).
 
-## 6. Dioxus / WebView2 rules (read before touching `ui.rs` or `app.css`)
+## 6. Dioxus / WebView2 rules (read before touching `ui.rs`, `ui/` or `app.css`)
 
 Dioxus does not simply write the `style` attribute. It records the node's inline
 properties, writes the new string, then **restores every property whose value
@@ -1112,10 +1112,11 @@ now reads back empty** (`dioxus-interpreter-js` 0.7.10, `setAttributeInner`, cas
    Inline radii are therefore literals. 4px, 12px and 14px mirror `--radius-sm`,
    `--radius-md` and `--radius-lg`; 11px, 3px, `1px 1px 0 0` and 50% have no
    token. `radius_literals_match_the_design_tokens` asserts `theme.css` still
-   declares those three values, and scans all of `ui.rs` except `//` comment
+   declares those three values, and scans `ui.rs` and its screen modules except `//` comment
    lines, whitespace-insensitive, for a `var(` inside any of the unstable
    shorthands. Comments are skipped because prose about the rule once tripped it.
-3. **The style guards read `ui.rs` as text** (`include_str!("ui.rs")`).
+3. **The style guards read the window and its modules as text**. When
+   adding a module in `ui/`, include it in `SOURCE` in `ui/tests.rs`.
    `the_rail_item_style_does_not_vary_by_state` cuts the source between
    `fn NavItem(` and the doc line `/// Icons follow the label's colour`. Renaming
    `NavItem` or rewording that comment makes it panic in `expect`: fix the
@@ -1124,7 +1125,7 @@ now reads back empty** (`dioxus-interpreter-js` 0.7.10, `setAttributeInner`, cas
    or the tints stack and look stuck.
 5. **Renderer subset.** Blitz has no `overflow:auto`: scrolling panes use
    `overflow-y:scroll;overflow-x:hidden`, panes that fit use `hidden`. No
-   `color-mix` or `text-overflow` in `ui.rs`/`app.css` (elide in code); SVG colour
+   `color-mix` or `text-overflow` in `ui.rs`, `ui/` or `app.css` (elide in code); SVG colour
    goes in an attribute. The spike also found Blitz ignores
    `text-transform: uppercase`, does not paint blurred `box-shadow`, does not size
    flex columns to content, and drops whitespace before a nested span. The code

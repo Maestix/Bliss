@@ -13,15 +13,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bliss_core::{EngineInfo, Inbound, Outbound, Router, Serving, SocksOutbound, Through, Tracker};
-use bliss_proto::{
-    Action, Flow, Profile, Protocol, ProxyMode, Rule, Security, ServerConfig, TcpHeader, Transport,
-    Usage,
-};
+use bliss_proto::{Action, Profile, ProxyMode, Rule, Security, ServerConfig, Transport, Usage};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
+use crate::labels::{how_it_hides, kind, plural};
 use crate::profile_file::{Store, Subject};
-use crate::ui::plural;
 
 /// How often the UI gets a new frame. Fast enough that a speed readout looks
 /// live, slow enough that it costs nothing.
@@ -1051,47 +1048,6 @@ fn describe_selection(frame: &mut Frame, server: &ServerConfig) {
         Security::Tls(tls) => tls.fingerprint.to_string(),
         Security::None => "-".to_owned(),
     };
-}
-
-/// What a server is, in the fewest words the list has room for: the protocol,
-/// and what hides it. Hysteria 2 is TLS by nature, so it is not said.
-fn kind(server: &ServerConfig) -> String {
-    let name = server.protocol.name();
-    match (&server.security, &server.transport) {
-        (Security::None, _) | (_, Transport::Hysteria { .. }) => name.to_owned(),
-        (Security::Tls(_), _) => format!("{name} · TLS"),
-        (Security::Reality(_), _) => format!("{name} · REALITY"),
-    }
-}
-
-/// The same in full: the transport when it is not plain TCP, and Vision.
-fn how_it_hides(server: &ServerConfig) -> String {
-    let mut parts = vec![server.protocol.name()];
-    match &server.transport {
-        Transport::Tcp {
-            header: TcpHeader::None,
-        }
-        | Transport::None => {}
-        Transport::Tcp {
-            header: TcpHeader::Http { .. },
-        } => parts.push("tcp-http"),
-        Transport::Hysteria { obfs, .. } => {
-            if obfs.is_some() {
-                parts.push("salamander");
-            }
-        }
-        other => parts.push(other.name()),
-    }
-    match (&server.security, &server.transport) {
-        (Security::None, _) | (_, Transport::Hysteria { .. }) => {}
-        (security, _) => parts.push(security.name()),
-    }
-    if let Protocol::Vless { flow, .. } = &server.protocol
-        && *flow != Flow::None
-    {
-        parts.push("vision");
-    }
-    parts.join(" · ")
 }
 
 /// The engine's whole life: start, publish, obey, stop.
@@ -4757,7 +4713,7 @@ impl Meter {
 
 /// Samples in the chart's history: forty intervals across the chart, twenty
 /// seconds at a tick each, and one more past each edge, where a sample waits to
-/// glide in or finishes gliding out between ticks (`TrafficTab` in ui.rs).
+/// glide in or finishes gliding out between ticks (`TrafficTab` in ui/connection.rs).
 pub(crate) const CHART_SAMPLES: usize = 42;
 
 /// The chart never means less than this. Without a floor, a few hundred bytes
@@ -4776,7 +4732,7 @@ const SCALE_FLOOR: u64 = 64 * 1024;
 /// Buckets fix both. A sample's height is settled when it is recorded and stays
 /// put; the scale only moves when the peak crosses a doubling, which is rare
 /// and reads as a deliberate change of range rather than as drift. The window
-/// eases into a new range rather than snapping to it (`chart_lift` in ui.rs).
+/// eases into a new range rather than snapping to it (`chart_lift` in ui/connection.rs).
 fn snap_scale(peak: u64) -> u64 {
     let mut bucket = SCALE_FLOOR;
     while bucket < peak {
