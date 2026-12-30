@@ -1269,7 +1269,7 @@ fn TrayMenu(frame: Frame) -> Element {
                         "{frame.connection_label()}"
                     }
                     span {
-                        style: "font-size:12.5px;color:var(--color-neutral-500);\
+                        style: "font-size:var(--text-small);color:var(--color-neutral-500);\
                                 min-width:0;overflow:hidden;white-space:nowrap",
                         "{elide(&frame.server_tag, 26)}"
                     }
@@ -1296,11 +1296,11 @@ fn TrayMenu(frame: Frame) -> Element {
                         },
                         span {
                             style: "flex:1;min-width:0;overflow:hidden;white-space:nowrap;\
-                                    font-size:13.5px",
+                                    font-size:var(--text-small)",
                             "{elide(&server.tag, 22)}"
                         }
                         span {
-                            style: "font-size:12.5px;color:{reach_tone(server)}",
+                            style: "font-size:var(--text-small);color:{reach_tone(server)}",
                             "{reach_text(server)}"
                         }
                     }
@@ -1316,7 +1316,7 @@ fn TrayMenu(frame: Frame) -> Element {
                             key: "{name}",
                             class: if current { "act choice on" } else { "act choice" },
                             style: "display:flex;align-items:center;gap:9px;padding:5px 8px;\
-                                    border-radius:4px;font-size:13px;color:{choice_tint(current)}",
+                                    border-radius:4px;font-size:var(--text-small);color:{choice_tint(current)}",
                             onclick: {
                                 let controller = controller.clone();
                                 let name = name.clone();
@@ -1357,7 +1357,7 @@ fn TrayMenu(frame: Frame) -> Element {
                         key: "{mode.key()}",
                         class: if mode == chosen { "act choice on" } else { "act choice" },
                         style: "display:flex;align-items:center;gap:9px;padding:5px 8px;\
-                                border-radius:4px;font-size:13px;color:{choice_tint(mode == chosen)}",
+                                border-radius:4px;font-size:var(--text-small);color:{choice_tint(mode == chosen)}",
                         onclick: {
                             let controller = controller.clone();
                             move |_| {
@@ -2006,7 +2006,7 @@ fn Sidebar(screen: Signal<Screen>, frame: Frame) -> Element {
                 style: "padding:12px;display:flex;flex-direction:column;gap:5px;\
                         border-radius:12px;background-color:rgba(239,232,245,.03)",
                 span {
-                    style: "font-size:12px;letter-spacing:.1em;text-transform:uppercase;\
+                    style: "font-size:var(--text-small);letter-spacing:.1em;text-transform:uppercase;\
                             color:var(--color-neutral-500)",
                     "Движок"
                 }
@@ -2029,7 +2029,7 @@ fn Sidebar(screen: Signal<Screen>, frame: Frame) -> Element {
                         "Обновление {offer.version}"
                     }
                 } else {
-                    span { style: "font-size:12.5px;color:var(--color-neutral-600)",
+                    span { style: "font-size:var(--text-small);color:var(--color-neutral-600)",
                         "Bliss {env!(\"CARGO_PKG_VERSION\")}"
                     }
                 }
@@ -2070,7 +2070,7 @@ fn NavItem(
             "{label}"
             if count != usize::MAX {
                 span {
-                    style: "margin-left:auto;font-size:13px;color:var(--color-neutral-600);\
+                    style: "margin-left:auto;font-size:var(--text-small);color:var(--color-neutral-600);\
                             font-variant-numeric:tabular-nums",
                     "{count}"
                 }
@@ -2216,7 +2216,7 @@ fn Connection(frame: Frame, tab: Signal<Tab>, screen: Signal<Screen>) -> Element
                             background-color:rgba(229,107,111,.10);\
                             box-shadow:inset 0 0 0 1px rgba(229,107,111,.26)",
                     span {
-                        style: "font-size:13.5px;line-height:1.45;color:#f2a7ad;\
+                        style: "font-size:var(--text-small);line-height:1.45;color:#f2a7ad;\
                                 min-width:0;word-break:break-word",
                         "{reason}"
                     }
@@ -2239,7 +2239,7 @@ fn Connection(frame: Frame, tab: Signal<Tab>, screen: Signal<Screen>) -> Element
                         // would hide it and show it again as the numbers moved.
                         Tab::Traffic => rsx! {
                             div {
-                                style: "display:flex;align-items:baseline;gap:16px;font-size:13.5px;\
+                                style: "display:flex;align-items:baseline;gap:16px;font-size:var(--text-small);\
                                         font-variant-numeric:tabular-nums",
                                 span { style: "color:var(--color-accent-300)", "↓ {rate(frame.down_rate)}" }
                                 span { style: "color:var(--color-neutral-400)", "↑ {rate(frame.up_rate)}" }
@@ -2283,12 +2283,12 @@ fn EngineInstall(setup: crate::engine::EngineSetup) -> Element {
                     onclick: move |_| controller.send(Command::InstallEngine),
                     icon: rsx! { crate::icons::Plus { size: 15, color: ACCENT } },
                 }
-                span { style: "font-size:12.5px;line-height:1.45;color:var(--color-neutral-500)",
+                span { style: "font-size:var(--text-small);line-height:1.45;color:var(--color-neutral-500)",
                     "xray-core с GitHub, около 15 МБ; подключусь сразу после"
                 }
                 if let Some(problem) = problem {
                     span {
-                        style: "flex-basis:100%;font-size:12.5px;line-height:1.45;color:#f2a7ad;\
+                        style: "flex-basis:100%;font-size:var(--text-small);line-height:1.45;color:#f2a7ad;\
                                 word-break:break-word",
                         "Не вышло: {problem}"
                     }
@@ -2297,7 +2297,7 @@ fn EngineInstall(setup: crate::engine::EngineSetup) -> Element {
         },
         EngineSetup::Installing { stage, percent } => rsx! {
             div { style: "display:flex;flex-direction:column;gap:6px;max-width:420px",
-                span { style: "font-size:13px;color:var(--color-accent-2-300)",
+                span { style: "font-size:var(--text-small);color:var(--color-accent-2-300)",
                     match percent {
                         Some(percent) => format!("{stage} — {percent}%"),
                         None => format!("{stage}…"),
@@ -2335,14 +2335,14 @@ fn StatusCards(frame: Frame) -> Element {
     let stats = if page <= 980.0 { 190.0 } else { 232.0 };
     let name_room = page - 236.0 - 32.0 - stats - 12.0 - 32.0 - 96.0;
     // Less what shares its line: the presets ("пресет" and a pill a name,
-    // about 7.5px a letter at 12.5px) and the VPN's chip. They give way past
+    // about 8.4px a letter at 14px) and the VPN's chip. They give way past
     // under half the line, hiding the pills that do not fit (`PresetPills`).
     let presets: f64 = match frame.routing.presets.as_slice() {
         [] => 0.0,
         names => {
             60.0 + names
                 .iter()
-                .map(|name| name.chars().count() as f64 * 7.5 + 32.0)
+                .map(|name| name.chars().count() as f64 * 8.4 + 32.0)
                 .sum::<f64>()
         }
     };
@@ -2354,9 +2354,8 @@ fn StatusCards(frame: Frame) -> Element {
         div { style: "display:flex;gap:12px;align-items:stretch;flex:none",
             div {
                 // The night scene behind the status: `.status-card` in app.css.
-                // Relative, for the listening ports in its corner.
                 class: "status-card",
-                style: "position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:18px;\
+                style: "flex:1;min-width:0;display:flex;align-items:center;gap:18px;\
                         padding:16px;background-color:var(--color-surface);\
                         border-radius:12px;box-shadow:var(--shadow-sm)",
                 div {
@@ -2378,7 +2377,7 @@ fn StatusCards(frame: Frame) -> Element {
                 // stood in the screen's heading and its fingerprint among the
                 // numbers beside this card, three places for one thing.
                 // Clips on a narrow card instead of running under the switch beside it.
-                div { style: "display:flex;flex-direction:column;gap:4px;min-width:0;overflow:hidden",
+                div { style: "flex:1;display:flex;flex-direction:column;gap:4px;min-width:0;overflow:hidden",
                     // The name, and on its line the presets and the VPN's
                     // chip, which stood in the screen's heading.
                     div { style: "display:flex;align-items:center;gap:10px;min-width:0;min-height:26px",
@@ -2428,17 +2427,12 @@ fn StatusCards(frame: Frame) -> Element {
                             }
                         }
                     }
-                }
-                // One switch: the ring. A pill switch beside it did the same
-                // thing, and two controls for one action read as two actions.
-                // In the lower corner, out of the lines' way, so the server's
-                // name and the presets beside it have the card's width.
-                // `.listen` in app.css: hidden in a narrow window.
-                span {
-                    class: "listen",
-                    style: "position:absolute;bottom:14px;right:16px;font-size:13px;\
-                            color:var(--color-neutral-600);white-space:nowrap",
-                    "{frame.listen}"
+                    span {
+                        class: "listen",
+                        style: "align-self:flex-end;font-size:var(--text-small);\
+                                color:var(--color-neutral-600);white-space:nowrap",
+                        "{frame.listen}"
+                    }
                 }
             }
 
@@ -2446,12 +2440,7 @@ fn StatusCards(frame: Frame) -> Element {
                 // Its width is `.stats-card` in app.css, which narrows it in a
                 // narrow window so the state word beside it still fits.
                 class: "stats-card",
-                // 38px at the top: the window's buttons float in this card's
-                // corner (`.wctl`, down to 48px from the window's top), and
-                // the rows start 8px under them.
-                style: "flex:none;display:flex;flex-direction:column;justify-content:center;gap:8px;\
-                        padding:38px 16px 16px;background-color:var(--color-surface);\
-                        border-radius:12px;box-shadow:var(--shadow-sm)",
+                style: "background-color:var(--color-surface);border-radius:12px;box-shadow:var(--shadow-sm)",
                 StatRow {
                     label: "Задержка",
                     value: match frame.latency_ms {
@@ -2666,7 +2655,7 @@ fn VpnCard(vpn: crate::engine::VpnView) -> Element {
             span { style: "font:700 16px/1 var(--font-heading);padding:0 0 8px", "Рабочий VPN" }
             if let Some(note) = service {
                 span {
-                    style: "padding:2px 0 6px;font-size:12.5px;line-height:1.45;color:#cbbaf4",
+                    style: "padding:2px 0 6px;font-size:var(--text-small);line-height:1.45;color:#cbbaf4",
                     "{note}"
                 }
             }
@@ -2689,7 +2678,7 @@ fn VpnCard(vpn: crate::engine::VpnView) -> Element {
                 // the note above says so already.
                 if let Some(why) = failed.filter(|_| vpn.service == Availability::Ready) {
                     span {
-                        style: "padding:2px 0 4px 29px;font-size:12.5px;line-height:1.45;\
+                        style: "padding:2px 0 4px 29px;font-size:var(--text-small);line-height:1.45;\
                                 color:#f2a7ad;word-break:break-word",
                         "{why}"
                     }
@@ -2918,7 +2907,7 @@ fn ImportForm(
                 }
             }
             div { style: "display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-left:-6px",
-                span { style: "padding:0 2px 0 6px;font-size:13px;color:var(--color-neutral-600)", "или" }
+                span { style: "padding:0 2px 0 6px;font-size:var(--text-small);color:var(--color-neutral-600)", "или" }
                 // Straight from the clipboard, in one click: the link is long,
                 // and selecting a field to paste into is one more thing to aim at.
                 QuietButton {
@@ -2966,17 +2955,17 @@ fn ImportForm(
             }
             if let Some(why) = from_picture() {
                 span {
-                    style: "font-size:13px;line-height:1.45;color:#f2a7ad;word-break:break-word",
+                    style: "font-size:var(--text-small);line-height:1.45;color:#f2a7ad;word-break:break-word",
                     "{why}"
                 }
             }
             match fresh.map(|added| added.outcome) {
                 Some(Ok(done)) => rsx! {
-                    span { style: "font-size:13px;color:#72cf9e", "{elide(&done, 90)}" }
+                    span { style: "font-size:var(--text-small);color:#72cf9e", "{elide(&done, 90)}" }
                 },
                 Some(Err(why)) => rsx! {
                     span {
-                        style: "font-size:13px;line-height:1.45;color:#f2a7ad;word-break:break-word",
+                        style: "font-size:var(--text-small);line-height:1.45;color:#f2a7ad;word-break:break-word",
                         "{why}"
                     }
                 },
@@ -3093,7 +3082,7 @@ fn TrafficTab(frame: Frame) -> Element {
                 div { class: "chart-tip" }
             }
             div {
-                style: "display:flex;justify-content:space-between;font-size:12px;\
+                style: "display:flex;justify-content:space-between;font-size:var(--text-small);\
                         color:var(--color-neutral-600);font-variant-numeric:tabular-nums",
                 span { "−{span_seconds} с" }
                 span { "−{span_seconds / 2} с" }
@@ -3121,7 +3110,7 @@ fn Servers(frame: Frame) -> Element {
             div { style: "{SCREEN_HEAD}",
                 h4 { style: "margin:0;font-size:21px;white-space:nowrap;flex:none", "Серверы" }
                 GivesWay {
-                    style: "flex:1;font-size:13.5px;color:var(--color-neutral-500)",
+                    style: "flex:1;font-size:var(--text-small);color:var(--color-neutral-500)",
                     // The hint that sat under the list, when there is room.
                     parts: vec![plural(frame.servers.len() as u64, "сервер", "сервера", "серверов")],
                 }
@@ -3284,8 +3273,8 @@ fn ServerList(frame: Frame) -> Element {
             }
             div {
                 class: "list-head",
-                style: "display:grid;{grid};position:relative;padding:0 10px 6px;font-size:12px;\
-                        letter-spacing:.09em;text-transform:uppercase;\
+                style: "display:grid;{grid};position:relative;padding:0 10px 6px;font-size:var(--text-small);\
+                        letter-spacing:.035em;text-transform:uppercase;\
                         color:var(--color-neutral-500);\
                         border-bottom-width:1px;border-bottom-style:solid;border-bottom-color:var(--color-divider)",
                 // The content box: the padding and the scrollbar's gutter are
@@ -3382,12 +3371,12 @@ fn ServerList(frame: Frame) -> Element {
                                 "{elide(&name, 34)}"
                             }
                             span {
-                                style: "font-size:12.5px;color:var(--color-neutral-600);white-space:nowrap",
+                                style: "font-size:var(--text-small);color:var(--color-neutral-600);white-space:nowrap",
                                 "{plural(section.rows.len() as u64, \"сервер\", \"сервера\", \"серверов\")}"
                             }
                             if !section.open && section.has_current {
                                 span {
-                                    style: "margin-left:auto;font-size:12.5px;white-space:nowrap;\
+                                    style: "margin-left:auto;font-size:var(--text-small);white-space:nowrap;\
                                             color:var(--color-accent-300)",
                                     "здесь текущий сервер"
                                 }
@@ -3515,7 +3504,7 @@ fn SystemProxy(frame: Frame) -> Element {
                 crate::icons::Shield { size: 17, color: ACCENT }
                 span { style: "font-size:14.5px", "Системный прокси" }
                 span {
-                    style: "margin-left:auto;font-size:12.5px;color:{state.1}",
+                    style: "margin-left:auto;font-size:var(--text-small);color:{state.1}",
                     "{state.0}"
                 }
             }
@@ -3526,7 +3515,7 @@ fn SystemProxy(frame: Frame) -> Element {
                         key: "{mode.key()}",
                         class: if mode == chosen { "act choice on" } else { "act choice" },
                         style: "display:flex;align-items:center;gap:9px;padding:6px 9px;border-radius:4px;\
-                                font-size:13.5px;\
+                                font-size:var(--text-small);\
                                 color:{choice_tint(mode == chosen)}",
                         onclick: {
                             let controller = controller.clone();
@@ -3594,7 +3583,7 @@ fn ActionCard(
             div { style: "display:flex;flex-direction:column;gap:2px;min-width:0",
                 span { style: "font-size:14.5px", "{title}" }
                 if !hint.is_empty() {
-                    span { style: "font-size:12.5px;color:var(--color-neutral-600)", "{hint}" }
+                    span { style: "font-size:var(--text-small);color:var(--color-neutral-600)", "{hint}" }
                 }
             }
         }
@@ -3753,8 +3742,8 @@ fn ping_tone(ping: Ping) -> &'static str {
 #[component]
 fn StatRow(label: String, value: String) -> Element {
     rsx! {
-        div { style: "display:flex;justify-content:space-between;align-items:baseline;gap:10px",
-            span { style: "font-size:13.5px;color:var(--color-neutral-500)", "{label}" }
+        div {
+            span { style: "font-size:var(--text-small);color:var(--color-neutral-500)", "{label}" }
             span { style: "font-size:15px;text-align:right",
                 Ticking { text: value }
             }
@@ -3798,7 +3787,7 @@ fn tones(state: State) -> (&'static str, &'static str, &'static str) {
 /// has no break in it; every row is a grid of its own, so in a narrow window a
 /// long name moved its own row's columns and no other's.
 const CONNECTION_COLUMNS: &str =
-    "grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 78px 92px 92px;gap:10px";
+    "grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 88px 92px 92px;gap:10px";
 
 #[component]
 fn Connections(frame: Frame) -> Element {
@@ -3850,7 +3839,7 @@ fn Connections(frame: Frame) -> Element {
                 // buttons beside it keep one line. `flex:1`, so the button
                 // stays at the right end when the rates beside it are hidden.
                 GivesWay {
-                    style: "flex:1;font-size:13.5px;color:var(--color-neutral-500)",
+                    style: "flex:1;font-size:var(--text-small);color:var(--color-neutral-500)",
                     parts: vec![
                         plural(frame.active, "соединение", "соединения", "соединений"),
                         "сейчас".to_owned(),
@@ -3862,7 +3851,7 @@ fn Connections(frame: Frame) -> Element {
                 // buttons; the main screen's numbers have the rates too.
                 span {
                     class: "head-hint",
-                    style: "margin-left:auto;font-size:13.5px;color:var(--color-neutral-500);\
+                    style: "margin-left:auto;font-size:var(--text-small);color:var(--color-neutral-500);\
                             font-variant-numeric:tabular-nums;white-space:nowrap;flex:none",
                     "↓ {rate(frame.down_rate)}   ↑ {rate(frame.up_rate)}"
                 }
@@ -3920,7 +3909,7 @@ fn Connections(frame: Frame) -> Element {
                 button { class: if grouped {"pick chosen"} else {"pick"}, onclick:move |_| *TABLE_GROUPED.write() = !grouped, "По процессам" }
                 SortHeader {label:"Всего",most:Sort::TotalMost,least:Sort::TotalLeast}
                 GivesWay {
-                    style: "flex:1 1 0;font-size:12.5px;color:var(--color-neutral-600)",
+                    style: "flex:1 1 0;font-size:var(--text-small);color:var(--color-neutral-600)",
                     parts: vec![if !note.is_empty() {
                         note.to_string()
                     } else if narrowed {
@@ -3934,8 +3923,8 @@ fn Connections(frame: Frame) -> Element {
             div {
                 // The same gutter as the scrolling rows under it: `.list-head`.
                 class: "list-head",
-                style: "display:grid;{CONNECTION_COLUMNS};padding:0 8px 7px;font-size:12px;\
-                        letter-spacing:.09em;text-transform:uppercase;\
+                style: "display:grid;{CONNECTION_COLUMNS};padding:0 8px 7px;font-size:var(--text-small);\
+                        letter-spacing:.035em;text-transform:uppercase;\
                         color:var(--color-neutral-500);border-bottom-width:1px;border-bottom-style:solid;border-bottom-color:var(--color-divider)",
                 span { "Хост" }
                 span { "Процесс" }
@@ -4011,25 +4000,25 @@ fn Connections(frame: Frame) -> Element {
                             "{elide(&row.target, 40)}"
                         }
                         span {
-                            style: "min-width:0;overflow:hidden;white-space:nowrap;font-size:13.5px;\
+                            style: "min-width:0;overflow:hidden;white-space:nowrap;font-size:var(--text-small);\
                                     color:var(--color-neutral-400)",
                             class:"process-cell",
                             if let Some(name)=row.process.clone() { ProcessIcon { name } }
                             "{row.process.clone().unwrap_or_else(|| String::from(\"—\"))}"
                         }
                         span {
-                            style: "overflow:hidden;white-space:nowrap;font-size:12.5px;\
+                            style: "overflow:hidden;white-space:nowrap;font-size:var(--text-small);\
                                     color:{route_color(row.route,row.closed_at.is_some())}",
                             title: "правило: {row.rule}",
                             if row.closed_at.is_some() { "закрыто" } else { "{route_short(row.route)}" }
                         }
                         span {
-                            style: "text-align:right;white-space:nowrap;font-size:13.5px;\
+                            style: "text-align:right;white-space:nowrap;font-size:var(--text-small);\
                                     font-variant-numeric:tabular-nums;color:var(--color-neutral-300)",
                             "{bytes(row.down)}"
                         }
                         span {
-                            style: "text-align:right;white-space:nowrap;font-size:13.5px;\
+                            style: "text-align:right;white-space:nowrap;font-size:var(--text-small);\
                                     font-variant-numeric:tabular-nums;color:var(--color-neutral-300)",
                             "{bytes(row.up)}"
                         }
@@ -4092,7 +4081,7 @@ fn Routing(frame: Frame) -> Element {
             div { style: "{SCREEN_HEAD}",
                 h4 { style: "margin:0;font-size:21px;white-space:nowrap;flex:none", "Маршрутизация" }
                 GivesWay {
-                    style: "flex:1;font-size:13.5px;color:var(--color-neutral-500)",
+                    style: "flex:1;font-size:var(--text-small);color:var(--color-neutral-500)",
                     parts: {
                         let mut parts = rule_count(view);
                         parts.push(format!("· остальное {}", view.fallback.label()));
@@ -4114,7 +4103,7 @@ fn Routing(frame: Frame) -> Element {
                     div { style: "display:flex;flex-direction:column;gap:3px;min-width:0",
                         span { style: "font-size:14.5px", "Правил пока нет" }
                         span {
-                            style: "font-size:13px;line-height:1.45;color:var(--color-neutral-500)",
+                            style: "font-size:var(--text-small);line-height:1.45;color:var(--color-neutral-500)",
                             "Стартовый набор: реклама блокируется, локальная сеть — напрямую."
                         }
                     }
@@ -4146,7 +4135,7 @@ fn Routing(frame: Frame) -> Element {
                     for (n, warning) in view.warnings.iter().enumerate() {
                         span {
                             key: "{n}",
-                            style: "font-size:13px;line-height:1.45;color:#cbbaf4;\
+                            style: "font-size:var(--text-small);line-height:1.45;color:#cbbaf4;\
                                     word-break:break-word",
                             "{warning}"
                         }
@@ -4257,7 +4246,7 @@ fn PresetBar(view: crate::engine::RoutingView) -> Element {
         div {
             style: "flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:6px",
             span {
-                style: "margin-right:4px;font-size:12px;letter-spacing:.09em;text-transform:uppercase;\
+                style: "margin-right:4px;font-size:var(--text-small);letter-spacing:.09em;text-transform:uppercase;\
                         color:var(--color-neutral-500)",
                 "Пресеты"
             }
@@ -4349,7 +4338,7 @@ fn PresetBar(view: crate::engine::RoutingView) -> Element {
                         autocomplete: "off",
                         spellcheck: "false",
                         style: "width:200px;padding:6px 9px;border-radius:4px;border:none;\
-                                color:var(--color-text);font-size:13.5px",
+                                color:var(--color-text);font-size:var(--text-small)",
                         onmounted: move |e: MountedEvent| async move {
                             let _ = e.data().set_focus(true).await;
                         },
@@ -4402,7 +4391,7 @@ fn PresetPills(view: crate::engine::RoutingView) -> Element {
             style: "margin-left:auto;align-self:center;flex:0 1 auto;min-width:0;height:26px;\
                     overflow:hidden;display:flex;flex-wrap:wrap;justify-content:flex-end;\
                     align-items:center;gap:6px",
-            span { style: "font-size:12.5px;color:var(--color-neutral-600);white-space:nowrap",
+            span { style: "font-size:var(--text-small);color:var(--color-neutral-600);white-space:nowrap",
                 "пресет"
             }
             for (name, current) in pills {
@@ -4473,7 +4462,7 @@ fn RuleList(view: crate::engine::RoutingView, vpn: bool, matched: Option<usize>)
             div { style: "display:flex;align-items:center;gap:10px",
                 span { style: "flex:none;font:700 16px/1 var(--font-heading)", "Правила" }
                 GivesWay {
-                    style: "flex:1;font-size:13px;color:var(--color-neutral-600)",
+                    style: "flex:1;font-size:var(--text-small);color:var(--color-neutral-600)",
                     parts: vec!["сверху вниз, срабатывает первое".to_owned()],
                 }
                 Button {
@@ -4559,7 +4548,7 @@ fn RuleList(view: crate::engine::RoutingView, vpn: bool, matched: Option<usize>)
                             // The number is the rule: first match wins, so the
                             // order is not decoration.
                             span {
-                                style: "flex:none;width:18px;padding-top:1px;font-size:13px;\
+                                style: "flex:none;width:18px;padding-top:1px;font-size:var(--text-small);\
                                         text-align:right;color:var(--color-neutral-700);\
                                         font-variant-numeric:tabular-nums",
                                 "{rule.position}"
@@ -4569,7 +4558,7 @@ fn RuleList(view: crate::engine::RoutingView, vpn: bool, matched: Option<usize>)
                                 for (n, line) in rule.conditions.iter().enumerate() {
                                     span {
                                         key: "{n}",
-                                        style: "font-size:12.5px;line-height:1.4;\
+                                        style: "font-size:var(--text-small);line-height:1.4;\
                                                 color:var(--color-neutral-600);word-break:break-word",
                                         "{elide(line, 64)}"
                                     }
@@ -4650,7 +4639,7 @@ fn RuleList(view: crate::engine::RoutingView, vpn: bool, matched: Option<usize>)
                 style: "display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding-top:9px;\
                         border-top-width:1px;border-top-style:solid;border-top-color:var(--color-divider)",
                 span {
-                    style: "margin-right:auto;font-size:13.5px;white-space:nowrap;\
+                    style: "margin-right:auto;font-size:var(--text-small);white-space:nowrap;\
                             color:var(--color-neutral-500)",
                     "Всё остальное"
                 }
@@ -4739,7 +4728,7 @@ fn Checker(
                 div { style: "flex:1;min-width:0;display:flex;align-items:center;gap:10px;\
                               overflow:hidden;white-space:nowrap",
                     if condition {
-                        span { style: "font-size:13px;color:var(--color-neutral-400);min-width:0;overflow:hidden",
+                        span { style: "font-size:var(--text-small);color:var(--color-neutral-400);min-width:0;overflow:hidden",
                             "это условие для правила, а не адрес"
                         }
                         div { style: "flex:none",
@@ -4752,17 +4741,17 @@ fn Checker(
                         }
                     } else if let Some(answer) = result.filter(|_| !query().trim().is_empty()) {
                         ActionPill { action: answer.action }
-                        span { style: "flex:none;font-size:13px;color:var(--color-neutral-400)",
+                        span { style: "flex:none;font-size:var(--text-small);color:var(--color-neutral-400)",
                             "{elide(&answer.rule, 28)}"
                         }
                         span {
-                            style: "min-width:0;overflow:hidden;font-size:13px;color:var(--color-neutral-600);\
+                            style: "min-width:0;overflow:hidden;font-size:var(--text-small);color:var(--color-neutral-600);\
                                     font-family:ui-monospace,Consolas,monospace",
                             "{elide(&answer.target, 40)}"
                         }
                     } else {
                         GivesWay {
-                            style: "flex:1;font-size:13px;color:var(--color-neutral-600)",
+                            style: "flex:1;font-size:var(--text-small);color:var(--color-neutral-600)",
                             parts: Vec::new(),
                         }
                     }
@@ -4771,7 +4760,7 @@ fn Checker(
             // A site that walked past a rule with a country: why it did.
             if let Some(note) = note {
                 span {
-                    style: "font-size:12.5px;line-height:1.45;color:#cbbaf4;padding:0 2px",
+                    style: "font-size:var(--text-small);line-height:1.45;color:#cbbaf4;padding:0 2px",
                     "{note}"
                 }
             }
@@ -4793,8 +4782,8 @@ fn ActionPill(action: bliss_proto::Action) -> Element {
         // One width for all three words: the pills stand in a column down the
         // rule list, and every rule's tools wrap under it at the same width.
         span {
-            style: "display:inline-block;min-width:112px;text-align:center;padding:3px 9px;\
-                    border-radius:11px;font-size:12.5px;white-space:nowrap;\
+            style: "display:inline-block;min-width:126px;text-align:center;padding:3px 9px;\
+                    border-radius:11px;font-size:var(--text-small);white-space:nowrap;\
                     background-color:{text};color:{border}",
             "{action.label()}"
         }
@@ -6283,7 +6272,7 @@ fn LogStrip(revision: u64) -> Element {
                     }, "Очистить"
                 }
                 span {
-                    style: "margin-left:auto;font-size:12.5px;color:var(--color-neutral-600);\
+                    style: "margin-left:auto;font-size:var(--text-small);color:var(--color-neutral-600);\
                             min-width:0;overflow:hidden;white-space:nowrap",
                     "{note}"
                 }
@@ -6321,7 +6310,7 @@ fn LogStrip(revision: u64) -> Element {
                 style: "flex:1;min-height:0;overflow-y:scroll;overflow-x:hidden;\
                         background-color:var(--field-bg);border-radius:8px;padding:9px 12px;\
                         display:flex;flex-direction:column;gap:4px;\
-                        font-family:ui-monospace,Consolas,monospace;font-size:12.5px;line-height:1.5",
+                        font-family:ui-monospace,Consolas,monospace;font-size:var(--text-small);line-height:1.5",
                 if lines.is_empty() {
                     span { style: "color:var(--color-neutral-700)", "пока тихо" }
                 }
@@ -6793,8 +6782,7 @@ fn row_menu(row: &bliss_core::Snapshot, x: f64, y: f64) -> RowMenu {
 }
 
 fn subject_label(subject: &Subject) -> String {
-    // A menu title holds some 26 letters of 12px spaced capitals-free text
-    // in the menu's 250px; the names are cut to fit with their prefix.
+    // Allow for the prefix in the menu's 280px title.
     match subject {
         Subject::Program(name) => format!("программа · {}", elide(name, 14)),
         Subject::Site(site) => format!("сайт · {}", elide(site, 19)),
@@ -6837,8 +6825,8 @@ fn RowMenuView(menu: RowMenu, mut copied: Signal<String>, vpn: bool) -> Element 
     let (width, height) = viewport();
     let groups = subjects.len() as f64;
     let lines = actions(vpn, Action::Proxy).len() as f64;
-    let tall = 12.0 + 27.0 + 18.0 + groups * (11.0 + 27.0 + lines * 33.0) + 11.0 + 33.0;
-    let left = menu.x.min(width - 256.0).max(4.0);
+    let tall = 12.0 + 30.0 + 23.0 + groups * (11.0 + 30.0 + lines * 34.0) + 11.0 + 34.0;
+    let left = menu.x.min(width - 286.0).max(4.0);
     let top = if menu.y + tall > height - 6.0 {
         (menu.y - tall).max(4.0)
     } else {
@@ -7009,7 +6997,7 @@ const CONDITION_HINTS: [(&str, &str); 8] = [
 ];
 
 /// A label over a field in the editor.
-const LABEL: &str = "font-size:12px;letter-spacing:.08em;text-transform:uppercase;\
+const LABEL: &str = "font-size:var(--text-small);letter-spacing:.08em;text-transform:uppercase;\
                      color:var(--color-neutral-500)";
 
 /// Adding or changing one rule, over the routing screen.
@@ -7094,7 +7082,7 @@ fn RuleEditor(draft: Draft, vpn: bool) -> Element {
                     // reason must be where the eye already is, not scrolled away.
                     if let Some(problem) = &draft.problem {
                         span {
-                            style: "flex:none;font-size:13px;line-height:1.45;color:#f2a7ad;\
+                            style: "flex:none;font-size:var(--text-small);line-height:1.45;color:#f2a7ad;\
                                     word-break:break-word",
                             "{problem}"
                         }
@@ -7173,7 +7161,7 @@ fn RuleEditor(draft: Draft, vpn: bool) -> Element {
 
                     if geoip {
                         span {
-                            style: "flex:none;font-size:12.5px;line-height:1.5;color:#cbbaf4;\
+                            style: "flex:none;font-size:var(--text-small);line-height:1.5;color:#cbbaf4;\
                                     padding:9px 11px;border-radius:4px;\
                                     background-color:rgba(203,186,244,.07);\
                                     box-shadow:inset 0 0 0 1px rgba(203,186,244,.18)",
@@ -7186,7 +7174,7 @@ fn RuleEditor(draft: Draft, vpn: bool) -> Element {
 
                     div {
                         style: "flex:none;display:grid;grid-template-columns:auto 1fr;gap:2px 14px;\
-                                font-size:12.5px;line-height:1.5",
+                                font-size:var(--text-small);line-height:1.5",
                         for (example, meaning) in CONDITION_HINTS {
                             div { key: "{example}", style: "display:contents",
                                 span {
@@ -7210,7 +7198,7 @@ fn RuleEditor(draft: Draft, vpn: bool) -> Element {
                         }
                     }
                     span {
-                        style: "margin-left:auto;font-size:12px;color:var(--color-neutral-700);\
+                        style: "margin-left:auto;font-size:var(--text-small);color:var(--color-neutral-700);\
                                 white-space:nowrap",
                         "Ctrl+Enter — сохранить"
                     }
@@ -7382,7 +7370,7 @@ fn FormInput(
     #[props(default)] mono: bool,
 ) -> Element {
     let font = if mono {
-        "font-family:ui-monospace,Consolas,monospace;font-size:13px"
+        "font-family:ui-monospace,Consolas,monospace;font-size:var(--text-small)"
     } else {
         "font-size:14px"
     };
@@ -7521,7 +7509,7 @@ fn ServerFormDialog(draft: FormDraft, saved: Option<crate::engine::Added>) -> El
                 div { class: "dialog-body",
                     if let Some(problem) = &draft.problem {
                         span {
-                            style: "flex:none;font-size:13px;line-height:1.45;color:#f2a7ad;\
+                            style: "flex:none;font-size:var(--text-small);line-height:1.45;color:#f2a7ad;\
                                     word-break:break-word",
                             "{problem}"
                         }
@@ -7619,7 +7607,7 @@ fn ServerFormDialog(draft: FormDraft, saved: Option<crate::engine::Added>) -> El
                         class: "check-row",
                         aria_expanded: "{more}",
                         style: "flex:none;display:flex;align-items:center;gap:8px;margin:0 -10px;\
-                                padding:7px 10px;border-radius:4px;font-size:13.5px;\
+                                padding:7px 10px;border-radius:4px;font-size:var(--text-small);\
                                 color:var(--color-neutral-400)",
                         onclick: move |_| {
                             if let Some(open) = FORM.write().as_mut() {
@@ -7774,14 +7762,14 @@ fn CardDialog(card: crate::engine::Card) -> Element {
                                 rect { x: "-4", y: "-4", width: "{span_of}", height: "{span_of}", fill: "#ffffff" }
                                 path { d: "{code.path}", fill: "#140f1d" }
                             }
-                            span { style: "font-size:12.5px;color:var(--color-neutral-600)",
+                            span { style: "font-size:var(--text-small);color:var(--color-neutral-600)",
                                 "Наведите камеру телефона: Bliss → «Добавить» → «QR-код»"
                             }
                         }
                     }
                     div {
                         style: "flex:none;display:grid;grid-template-columns:auto minmax(0,1fr);\
-                                gap:7px 16px;font-size:13.5px;line-height:1.45",
+                                gap:7px 16px;font-size:var(--text-small);line-height:1.45",
                         for (i, row) in card.rows.iter().cloned().enumerate() {
                             div { key: "{i}", style: "display:contents",
                                 span { style: "color:var(--color-neutral-500);white-space:nowrap", "{row.label}" }
@@ -7796,7 +7784,7 @@ fn CardDialog(card: crate::engine::Card) -> Element {
                                     span {
                                         style: "min-width:0;word-break:break-all;-webkit-user-select:text;\
                                                 user-select:text;font-family:ui-monospace,Consolas,monospace;\
-                                                font-size:13px;color:var(--color-neutral-200)",
+                                                font-size:var(--text-small);color:var(--color-neutral-200)",
                                         "{row.value}"
                                     }
                                 }
@@ -7804,7 +7792,7 @@ fn CardDialog(card: crate::engine::Card) -> Element {
                         }
                     }
                     if !note().is_empty() {
-                        span { style: "flex:none;font-size:12.5px;color:var(--color-neutral-500)", "{note}" }
+                        span { style: "flex:none;font-size:var(--text-small);color:var(--color-neutral-500)", "{note}" }
                     }
                 }
                 div { style: "flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-top:2px",
@@ -7913,15 +7901,15 @@ fn RuleFilter(choices: Vec<(String, usize)>, total: usize) -> Element {
         div { style: "position:relative;flex:none",
             div {
                 class: if chosen.is_some() { "act filter on" } else { "act filter" },
-                style: "display:inline-flex;align-items:center;gap:7px;padding:6px 10px 6px 11px;\
-                        border-radius:4px;font-size:13.5px;white-space:nowrap",
+                style: "display:inline-flex;align-items:center;gap:6px;padding:6px 8px;\
+                        border-radius:4px;font-size:var(--text-small);white-space:nowrap",
                 title: "Показать соединения одного правила",
                 onclick: move |_| {
                     let now = RULE_MENU();
                     *RULE_MENU.write() = !now;
                 },
                 crate::icons::Split { size: 14, color: if chosen.is_some() { ACCENT } else { MUTED } }
-                "{label}"
+                span { style: "min-width:0;overflow:hidden;text-overflow:ellipsis", "{label}" }
                 crate::icons::ChevronDown { size: 14, color: MUTED }
             }
             if open {
@@ -8165,12 +8153,12 @@ fn ServerLine(
                 }
             } else {
                 span {
-                    style: "overflow:hidden;white-space:nowrap;font-size:13px;color:var(--color-neutral-500)",
+                    style: "overflow:hidden;white-space:nowrap;font-size:var(--text-small);color:var(--color-neutral-500)",
                     title: "{server.detail}",
                     "{server.kind}"
                 }
                 span {
-                    style: "text-align:right;font-size:13.5px;\
+                    style: "text-align:right;font-size:var(--text-small);\
                             font-variant-numeric:tabular-nums;color:{reach_tone(&server)}",
                     title: "{reach_title(&server)}",
                     "{reach_text(&server)}"
@@ -8234,7 +8222,7 @@ fn Subscriptions(frame: Frame) -> Element {
             div { style: "{SCREEN_HEAD}",
                 h4 { style: "margin:0;font-size:21px;white-space:nowrap;flex:none", "Подписки" }
                 span {
-                    style: "font-size:13.5px;color:var(--color-neutral-500);min-width:0;\
+                    style: "font-size:var(--text-small);color:var(--color-neutral-500);min-width:0;\
                             overflow:hidden;white-space:nowrap",
                     "{plural(frame.subscriptions.len() as u64, \"подписка\", \"подписки\", \"подписок\")} · \
                      {plural(servers as u64, \"сервер\", \"сервера\", \"серверов\")}"
@@ -8361,11 +8349,11 @@ fn SubscriptionCard(row: crate::engine::SubscriptionRow) -> Element {
             div { style: "flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:4px",
                 span { style: "font-size:15px;font-weight:700", "{elide(&row.name, 44)}" }
                 span {
-                    style: "font-size:12.5px;color:var(--color-neutral-500);\
+                    style: "font-size:var(--text-small);color:var(--color-neutral-500);\
                             font-family:ui-monospace,Consolas,monospace",
                     "{row.shown_url}"
                 }
-                span { style: "font-size:13px;line-height:1.45;word-break:break-word",
+                span { style: "font-size:var(--text-small);line-height:1.45;word-break:break-word",
                     span { style: "color:var(--color-neutral-400)",
                         "{plural(row.servers as u64, \"сервер\", \"сервера\", \"серверов\")} · "
                     }
@@ -8384,7 +8372,7 @@ fn SubscriptionCard(row: crate::engine::SubscriptionRow) -> Element {
                             }
                         }
                         span {
-                            style: "font-size:12.5px;color:var(--color-neutral-500);\
+                            style: "font-size:var(--text-small);color:var(--color-neutral-500);\
                                     font-variant-numeric:tabular-nums",
                             "{text}"
                         }
@@ -8433,7 +8421,7 @@ fn SubscriptionCard(row: crate::engine::SubscriptionRow) -> Element {
                             button { class: "quiet-act", style: "background-color:transparent;border:0;font-family:inherit",
                                 onclick: move |_| armed.set(false), "Отмена"
                             }
-                            span { style: "font-size:13px;color:{BAD}", "Точно удалить?" }
+                            span { style: "font-size:var(--text-small);color:{BAD}", "Точно удалить?" }
                         }
                     }
                 }
@@ -8533,7 +8521,7 @@ fn SubscriptionEditor(draft: SubDraft) -> Element {
                 div { class: "dialog-body",
                     if let Some(problem) = &draft.problem {
                         span {
-                            style: "flex:none;font-size:13px;line-height:1.45;color:#f2a7ad;\
+                            style: "flex:none;font-size:var(--text-small);line-height:1.45;color:#f2a7ad;\
                                     word-break:break-word",
                             "{problem}"
                         }
@@ -8593,7 +8581,7 @@ fn SubscriptionEditor(draft: SubDraft) -> Element {
                             },
                         }
                         span {
-                            style: "font-size:12.5px;line-height:1.5;color:var(--color-neutral-600)",
+                            style: "font-size:var(--text-small);line-height:1.5;color:var(--color-neutral-600)",
                             "Адрес скрыт: в нём ваш токен. Пустое поле — оставить прежний."
                         }
                         div { style: "display:flex;padding-top:2px",
@@ -8609,7 +8597,7 @@ fn SubscriptionEditor(draft: SubDraft) -> Element {
 
                 div { style: "flex:none;display:flex;align-items:center;gap:8px;padding-top:2px",
                     span {
-                        style: "margin-left:auto;font-size:12px;color:var(--color-neutral-700);\
+                        style: "margin-left:auto;font-size:var(--text-small);color:var(--color-neutral-700);\
                                 white-space:nowrap",
                         "Enter — сохранить"
                     }
@@ -8673,7 +8661,7 @@ fn Achievements(items: std::sync::Arc<Vec<crate::achievements::Item>>) -> Elemen
                     padding:18px 20px 18px 12px",
             div { style: "{SCREEN_HEAD}",
                 h4 { style: "margin:0;font-size:21px;white-space:nowrap;flex:none", "Ачивки" }
-                span { style: "font-size:13.5px;color:var(--color-neutral-500);white-space:nowrap",
+                span { style: "font-size:var(--text-small);color:var(--color-neutral-500);white-space:nowrap",
                     "{opened} из {total}"
                 }
             }
@@ -8743,7 +8731,8 @@ fn Settings(frame: Frame) -> Element {
         }
     };
     let (on, minimized, admin) = (startup.on, startup.minimized, startup.admin);
-    const NOTE: &str = "padding:2px 0 4px 29px;font-size:12.5px;line-height:1.45;color:#cbbaf4";
+    const NOTE: &str =
+        "padding:2px 0 4px 29px;font-size:var(--text-small);line-height:1.45;color:#cbbaf4";
 
     rsx! {
         div {
@@ -8837,7 +8826,7 @@ fn Settings(frame: Frame) -> Element {
                         div { style: "display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;\
                                       padding:2px 0 4px 29px",
                             span {
-                                style: "min-width:0;font-size:12.5px;line-height:1.45;color:#cbbaf4;\
+                                style: "min-width:0;font-size:var(--text-small);line-height:1.45;color:#cbbaf4;\
                                         word-break:break-all",
                                 "При входе в систему запускается другая копия: {path}"
                             }
@@ -8854,7 +8843,7 @@ fn Settings(frame: Frame) -> Element {
                     }
                     if let Some(problem) = startup.problem.clone() {
                         span {
-                            style: "padding:2px 0 4px 29px;font-size:12.5px;line-height:1.45;color:#f2a7ad",
+                            style: "padding:2px 0 4px 29px;font-size:var(--text-small);line-height:1.45;color:#f2a7ad",
                             "{problem}"
                         }
                     }
@@ -8911,7 +8900,7 @@ fn AboutCard() -> Element {
             div {class:"section-title",crate::icons::Info {size:18,color:ACCENT} "О программе"}
             span { style: "font-size:14.5px", "Bliss {VERSION}" }
             span {
-                style: "font-size:12.5px;line-height:1.45;color:var(--color-neutral-600)",
+                style: "font-size:var(--text-small);line-height:1.45;color:var(--color-neutral-600)",
                 "Автор: Maestix · лицензия GPL-3.0 · github.com/Maestix/bliss"
             }
         }
@@ -8968,13 +8957,13 @@ fn UpdateCard(update: crate::engine::UpdateView, engine_busy: bool) -> Element {
             div {class:"section-title",crate::icons::Refresh {size:18,color:ACCENT} "Обновления"}
             if let Some(offer) = update.offer.as_ref().filter(|o| !o.notes.is_empty()) {
                 span {
-                    style: "font-size:12.5px;line-height:1.45;color:#cbbaf4;white-space:pre-wrap;\
+                    style: "font-size:var(--text-small);line-height:1.45;color:#cbbaf4;white-space:pre-wrap;\
                             max-height:120px;overflow-y:scroll;overflow-x:hidden;padding:0 0 6px",
                     "{offer.notes}"
                 }
             }
             span {
-                style: "padding:4px 0 4px;font-size:13.5px;line-height:1.45;color:{status_color}",
+                style: "padding:4px 0 4px;font-size:var(--text-small);line-height:1.45;color:{status_color}",
                 "{status}"
             }
             div { style: "display:flex;flex-wrap:wrap;gap:8px;padding:0 0 4px",
@@ -9012,7 +9001,7 @@ fn UpdateCard(update: crate::engine::UpdateView, engine_busy: bool) -> Element {
             }
             if let Some(engine) = update.engine.clone() {
                 div { style: "display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:8px 0 0",
-                    span { style: "font-size:13.5px;color:var(--color-neutral-600)",
+                    span { style: "font-size:var(--text-small);color:var(--color-neutral-600)",
                         if let Some(newer) = update.engine_offer.clone() {
                             "xray-core {engine} → {newer}"
                         } else {
@@ -9093,7 +9082,7 @@ fn GeoCard(geo: GeoView) -> Element {
                             div { style: "display:flex;flex-direction:column;gap:2px;min-width:0",
                                 span { style: "font-size:14.5px", "{source.name}" }
                                 span {
-                                    style: "font-size:12.5px;line-height:1.45;color:var(--color-neutral-600)",
+                                    style: "font-size:var(--text-small);line-height:1.45;color:var(--color-neutral-600)",
                                     "{source.about}"
                                 }
                             }
@@ -9102,7 +9091,7 @@ fn GeoCard(geo: GeoView) -> Element {
                 }
             }
             span {
-                style: "padding:8px 0 4px;font-size:13.5px;line-height:1.45;color:{status_color}",
+                style: "padding:8px 0 4px;font-size:var(--text-small);line-height:1.45;color:{status_color}",
                 "{status}"
             }
             div { style: "display:flex;padding:0 0 4px",
@@ -9184,7 +9173,7 @@ fn CheckRow(
                 span { style: "font-size:14.5px", "{title}" }
                 if !hint.is_empty() {
                     span {
-                        style: "font-size:12.5px;line-height:1.45;color:var(--color-neutral-600)",
+                        style: "font-size:var(--text-small);line-height:1.45;color:var(--color-neutral-600)",
                         "{hint}"
                     }
                 }

@@ -25,7 +25,7 @@ body { font-size: 16px; -webkit-user-select: none; user-select: none; cursor: de
 /* Except a text box, which is the one place typing and selecting are the
    point. Without this the caret lands but a double-click selects nothing. */
 .field { -webkit-user-select: text; user-select: text; cursor: text; outline: none; }
-.field::placeholder { color: #5a506a; }
+.field::placeholder { color: var(--color-neutral-600); opacity: 1; }
 .field:focus { box-shadow: inset 0 0 0 1px rgba(238, 130, 196, .45); }
 * { -webkit-tap-highlight-color: transparent; }
 :where(button) {
@@ -127,9 +127,16 @@ button:focus-visible, select:focus-visible, .quiet-act:focus-within {
 .rail-brand { cursor: default; }
 .ring:hover { border-color: #f5b8dc; }
 
-/* The numbers beside the status card. In a class rather than inline so the
-   narrow window below can change it. */
-.stats-card { width: 232px; }
+/* These six rows set the height of both cards. Leave the first 38px for
+   the window controls and keep the values on one line at narrow widths. */
+.stats-card {
+  width: 232px; padding: 38px 16px 14px; line-height: 1.3;
+  display: flex; flex: none; flex-direction: column; justify-content: center; gap: 5px;
+}
+.stats-card > div {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 6px; white-space: nowrap;
+}
 
 /* In a narrow window the status card cannot hold the state word, the address
    and the listening ports side by side, and in Comfortaa "Подключение" alone
@@ -141,7 +148,7 @@ button:focus-visible, select:focus-visible, .quiet-act:focus-within {
   .head-hint { display: none; }
   .squeeze { display: none; }
   .short-label { display: inline; }
-  .stats-card { width: 190px; }
+  .stats-card { width: 190px; padding-inline: 10px; }
 }
 
 /* The night scene on the status card.
@@ -196,8 +203,8 @@ button:focus-visible, select:focus-visible, .quiet-act:focus-within {
 .ach-words { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1; }
 .ach-title { font: 700 15px/1.2 var(--font-heading); color: var(--color-text); }
 .ach.locked .ach-title { color: var(--color-neutral-600); }
-.ach-text { font-size: 12.5px; line-height: 1.4; color: var(--color-neutral-500); }
-.ach-when { font-size: 12px; color: #cbbaf4; }
+.ach-text { font-size: var(--text-small); line-height: 1.4; color: var(--color-neutral-500); }
+.ach-when { font-size: var(--text-small); color: #cbbaf4; }
 .ach.locked .ach-when { color: var(--color-neutral-500); }
 .ach-bar {
   height: 4px; margin-top: 3px; border-radius: 2px; overflow: hidden;
@@ -286,7 +293,7 @@ button:focus-visible, select:focus-visible, .quiet-act:focus-within {
   transform: translate(calc(var(--hover-x, 0px) - 4.5px), calc(var(--hover-y, 0px) - 4.5px));
 }
 .chart-tip {
-  padding: 4px 9px; border-radius: 6px; font-size: 12.5px; white-space: nowrap;
+  padding: 4px 9px; border-radius: 6px; font-size: var(--text-small); white-space: nowrap;
   font-variant-numeric: tabular-nums; color: var(--color-text); background-color: var(--raised-bg);
   box-shadow: 0 0 0 1px rgba(238, 130, 196, .30), 0 6px 18px rgba(0, 0, 0, .40);
   transform: translate(var(--tip-x, 0px), var(--tip-y, 0px));
@@ -410,13 +417,14 @@ button:focus-visible, select:focus-visible, .quiet-act:focus-within {
 /* The veil catches the click that closes the menu, wherever it lands. */
 .menu-veil { position: fixed; inset: 0; z-index: 30; }
 .menu {
-  position: fixed; z-index: 31; width: 250px; padding: 6px;
+  position: fixed; z-index: 31; width: 280px; padding: 6px;
   border-radius: 8px; background-color: var(--raised-bg);
   box-shadow: 0 0 0 1px #3f374d, 0 14px 34px rgba(0, 0, 0, .55);
   animation: bliss-pop .12s ease-out;
 }
 .menu-title {
-  padding: 7px 10px 3px; font-size: 12px; letter-spacing: .06em;
+  padding: 7px 10px 3px; font-size: var(--text-small); letter-spacing: .02em;
+  line-height: 1.4; text-overflow: ellipsis;
   color: var(--color-neutral-500); white-space: nowrap; overflow: hidden;
 }
 /* The menu's second title line, under the route it explains. */
@@ -478,7 +486,7 @@ button:focus-visible, select:focus-visible, .quiet-act:focus-within {
 
 /* The same choice, small, for "everything else" under the list. */
 .pill-choice {
-  padding: 3px 10px; border-radius: 11px; font-size: 12.5px; white-space: nowrap;
+  padding: 3px 10px; border-radius: 11px; font-size: var(--text-small); white-space: nowrap;
   color: var(--color-neutral-500); box-shadow: inset 0 0 0 1px rgba(239, 232, 245, .10);
   transition: background-color .14s ease, color .14s ease;
 }
@@ -489,14 +497,15 @@ button:focus-visible, select:focus-visible, .quiet-act:focus-within {
 /* A choice in the server form: the accent, as for "through the proxy". */
 .pill-choice.on.pick   { color: #ee82c4; background-color: rgba(238, 130, 196, .14); box-shadow: none; }
 /* A secret in a card, hidden until clicked. */
-.reveal { cursor: pointer; color: var(--color-neutral-500); font-size: 13px; }
+.reveal { cursor: pointer; color: var(--color-neutral-500); font-size: var(--text-small); }
 .reveal:hover { color: var(--color-neutral-200); }
 .pill-choice.on.vpn    { color: #7eb3ee; background-color: rgba(126, 179, 238, .14); box-shadow: none; }
 
 /* A preset: the same pill, in the accent while it is in force, with a violet
    dot — the theme's "on its way" — once a switch has moved since. */
 .preset-chip {
-  padding: 4px 11px; border-radius: 12px; font-size: 13px; white-space: nowrap;
+  line-height: 1.25;
+  padding: 4px 11px; border-radius: 12px; font-size: var(--text-small); white-space: nowrap;
   cursor: pointer;
   color: var(--color-neutral-400); box-shadow: inset 0 0 0 1px rgba(239, 232, 245, .10);
   transition: background-color .14s ease, color .14s ease, box-shadow .14s ease;
@@ -510,7 +519,7 @@ button:focus-visible, select:focus-visible, .quiet-act:focus-within {
 .sub-actions-hidden { visibility: hidden; }
 .quiet-act {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 7px;
-  border-radius: 4px; font-size: 13px; white-space: nowrap; cursor: pointer;
+  border-radius: 4px; font-size: var(--text-small); white-space: nowrap; cursor: pointer;
   color: var(--color-accent-300);
   transition: background-color .14s ease, color .14s ease;
 }
@@ -525,14 +534,14 @@ button:focus-visible, select:focus-visible, .quiet-act:focus-within {
   box-shadow: inset 0 0 0 1px var(--ring-glow);
 }
 .update-notice strong { font-size: 15px; color: var(--color-accent-300); }
-.update-notice span { font-size: 13px; color: var(--color-neutral-300); }
+.update-notice span { font-size: var(--text-small); color: var(--color-neutral-300); }
 .rail-update, .update-link, .update-hide {
   display: flex; align-items: center; justify-content: center; gap: 6px;
-  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  font: inherit; font-size: var(--text-small); font-weight: 600; cursor: pointer;
   padding: 7px 10px; border: 0; border-radius: 8px;
   background: var(--color-accent); color: var(--color-bg);
 }
-.rail-update { margin-top: 3px; font-size: 12.5px; padding-inline: 4px; }
+.rail-update { margin-top: 3px; font-size: var(--text-small); padding-inline: 4px; }
 .update-hide { background: transparent; color: var(--color-text); padding: 8px; }
 .update-hide:hover { background: var(--glow); }
 .rail-update:hover, .update-link:hover { filter: brightness(1.1); box-shadow: 0 0 14px var(--glow); }
@@ -546,8 +555,9 @@ button:focus-visible, select:focus-visible, .quiet-act:focus-within {
    its way, red when it failed. Pushed right on its own when there are no
    presets beside it. */
 .vpn-chip {
+  line-height: 1.25;
   flex: none; align-self: center; display: inline-flex; align-items: center; gap: 7px;
-  padding: 4px 11px; border-radius: 12px; font-size: 13px; white-space: nowrap; cursor: pointer;
+  padding: 4px 11px; border-radius: 12px; font-size: var(--text-small); white-space: nowrap; cursor: pointer;
   color: var(--color-neutral-400); box-shadow: inset 0 0 0 1px rgba(239, 232, 245, .10);
   transition: background-color .14s ease, color .14s ease, box-shadow .14s ease;
 }
@@ -680,7 +690,7 @@ button:focus-visible, select:focus-visible, .quiet-act:focus-within {
 }
 .menu-item.chosen { color: var(--color-accent); background-color: rgba(238, 130, 196, .08); }
 .menu-item.quiet { color: var(--color-neutral-600); }
-.menu-count { flex: none; font-size: 12.5px; color: var(--color-neutral-600); font-variant-numeric: tabular-nums; }
+.menu-count { flex: none; font-size: var(--text-small); color: var(--color-neutral-600); font-variant-numeric: tabular-nums; }
 
 /* A subscription's heading in the server list, and each server's bin: always
    there, quiet until its row is under the pointer. */
@@ -716,7 +726,7 @@ button:focus-visible, select:focus-visible, .quiet-act:focus-within {
 }
 .tray-sep { height: 1px; flex: none; background-color: rgba(239, 232, 245, .08); }
 .tray-head {
-  flex: none; font-size: 11px; letter-spacing: .09em; text-transform: uppercase;
+  flex: none; font-size: var(--text-small); letter-spacing: .09em; text-transform: uppercase;
   color: var(--color-neutral-600);
 }
 /* The list is the only part that gives: six servers and the edge of a seventh
@@ -735,7 +745,7 @@ button:focus-visible, select:focus-visible, .quiet-act:focus-within {
 }
 .tray-act {
   flex: 1; display: flex; align-items: center; justify-content: center;
-  padding: 7px; border-radius: 4px; font-size: 13.5px;
+  padding: 7px; border-radius: 4px; font-size: var(--text-small);
   background-color: rgba(239, 232, 245, .04);
 }
 
@@ -768,6 +778,7 @@ button:focus-visible, select:focus-visible, .quiet-act:focus-within {
 /* Set the palette above the shell so dialogs and floating menus inherit it.
    Semantic route colours are independent of the selected palette. */
 :root {
+  --text-small: 14px;
   --field-bg: #120c1a;
   --raised-bg: #251c31;
   --glow: rgba(238,130,196,.16);
@@ -809,7 +820,6 @@ button:focus-visible, select:focus-visible, .quiet-act:focus-within {
   background-blend-mode:lighten;
 }
 .shell:is(.mint,.lilac) .status-card { background-blend-mode:normal,luminosity; }
-.shell .field::placeholder {color:var(--color-neutral-700);}
 .shell .field:not(.bare):focus,.shell .search:focus-within {
   box-shadow:inset 0 0 0 1px var(--color-accent);
 }
@@ -829,10 +839,10 @@ button:focus-visible, select:focus-visible, .quiet-act:focus-within {
 .tool-line,.setting-line {flex:none; flex-wrap:wrap;}
 .setting-line {justify-content:space-between;font-size:14px;padding:5px 0;}
 .section-title {font:700 16px/1.3 var(--font-heading);padding-bottom:8px;}
-.protection-state {margin-left:auto;color:var(--color-accent);font:500 13px var(--font-body, sans-serif);}
+.protection-state {margin-left:auto;color:var(--color-accent);font:500 var(--text-small) var(--font-body, sans-serif);}
 .options {gap:3px;flex-wrap:wrap;}
 button.pick,select.pick,.warning-fold,.process-head {
-  font:inherit;font-size:13px;border:0;cursor:pointer;color:var(--color-neutral-300);
+  font:inherit;font-size:var(--text-small);border:0;cursor:pointer;color:var(--color-neutral-300);
   background:rgba(239,232,245,.055);border-radius:8px;min-height:32px;padding:6px 10px;
 }
 select.pick option {background:var(--raised-bg);color:#eee;}
@@ -849,7 +859,7 @@ button.pick:hover,select.pick:hover,.process-head:hover,.warning-fold:hover {bac
 .server-confirm button { min-height: 32px; }
 .server-confirm .danger { color: #f2a7ad; background-color: rgba(229,107,111,.12); }
 .server-id>* {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.server-id small {font:12px/1.25 Consolas,monospace;color:var(--color-neutral-500);}
+.server-id small {font:var(--text-small)/1.3 Consolas,monospace;color:var(--color-neutral-500);}
 .empty-hint {padding:18px 10px;color:var(--color-neutral-500);font-size:14px;}
 .warning-fold {text-align:left;color:#ebcb97;background:transparent;padding:0;min-height:20px;}
 .rule-handle {font:20px/1 sans-serif;color:var(--color-neutral-500);cursor:grab;user-select:none;}
@@ -860,7 +870,7 @@ button.pick:hover,select.pick:hover,.process-head:hover,.warning-fold:hover {bac
 .rule-row.moving {opacity:.46;}
 .process-head {width:100%;margin:3px 0;font-weight:700;}
 .app-icon {flex:none;display:inline-grid;place-items:center;width:18px;height:18px;background-size:contain;}
-.app-icon.initial {background:var(--glow);border-radius:5px;font-size:11px;color:var(--color-accent);}
+.app-icon.initial {background:var(--glow);border-radius:5px;font-size:var(--text-small);line-height:1;color:var(--color-accent);}
 .compact .srv,.compact .row,.compact .rule-row,.compact .check-row {padding-block:4px!important;}
 .compact .server-id {gap:1px;}
 .compact .ach {padding:8px;gap:8px;}
@@ -889,10 +899,11 @@ button.pick:hover,select.pick:hover,.process-head:hover,.warning-fold:hover {bac
 }
 
 .table-controls {flex:none;display:flex;align-items:center;gap:8px;}
-.table-controls .sort,.table-controls .pick {white-space:nowrap;flex:none;font-size:13px;}
+.table-controls .sort,.table-controls .pick {white-space:nowrap;flex:none;font-size:var(--text-small);}
 .table-controls .filter {max-width:180px;overflow:hidden;}
+.table-controls .filter svg {flex:none;}
 @media(max-width:920px) {
-  .table-controls .filter {max-width:136px;}
+  .table-controls .filter {max-width:164px;}
   .table-controls .pick {padding-inline:6px;}
   .table-controls .search {min-width:85px!important;}
 }

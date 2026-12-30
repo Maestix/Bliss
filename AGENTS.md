@@ -1631,8 +1631,8 @@ now reads back empty** (`dioxus-interpreter-js` 0.7.10, `setAttributeInner`, cas
     The address says a name once (`address_line`): it read `host ·
     host:443` whenever the TLS name was the server's own host. The numbers'
     card has the current rates where the fingerprint was. The listening
-    ports sit in the card's lower corner, absolutely, so the name's line
-    has the width. **The server list is a screen of its own** (`Servers`,
+    ports sit below the protocol, right-aligned within the centered details
+    column, and hide in narrow windows. **The server list is a screen of its own** (`Servers`,
     `ServerList`), with its own toolbar: it was a tab under the status cards,
     which took a third of the window from a list of dozens, and the rail's
     «Серверы» was a shortcut to that tab. The connection screen's tabs are
