@@ -1,61 +1,69 @@
-# 💗 Bliss
+# <img src="crates/app/assets/bliss-mark.png" width="34" alt=""> Bliss
 
-Прокси-клиент на Rust поверх [xray-core](https://github.com/XTLS/Xray-core) для Windows, Linux и Android.
+Прокси-клиент для Windows, Linux и Android на базе [xray-core](https://github.com/XTLS/Xray-core).
+Через прокси можно направить весь трафик или только выбранные сайты и приложения.
 
-*English: a proxy client for Windows, Linux and Android, built on xray-core. The interface is Russian only.*
+**[Скачать Bliss](https://github.com/Maestix/Bliss/releases/latest)** · [Что нового](CHANGELOG.md) · [Сборка из исходников](docs/development.md)
+
+| Система | Какой файл выбрать |
+| --- | --- |
+| Windows 10/11, x64 | `.exe` — запускается без установки |
+| Linux, x64 | `.deb` для Ubuntu 22.04+ и Debian 12+ или архив `.tar.gz` |
+| Android 10+, arm64 | `.apk` со встроенным xray-core |
 
 <p align="center">
-  <img src="docs/screenshots/main.webp" width="49%" alt="Главный экран">
-  <img src="docs/screenshots/routing.webp" width="49%" alt="Правила">
+  <img src="docs/screenshots/main.webp" width="76%" alt="Bliss на ПК — подключение и график трафика">
+  <img src="docs/screenshots/android-home.webp" width="21.7%" alt="Главный экран Bliss на Android">
+</p>
+
+## Первое подключение
+
+Понадобится свой сервер или ссылка на подписку. Интерфейс Bliss на русском языке.
+
+1. На ПК нажмите «Установить движок», чтобы скачать xray-core. На Android пропустите этот шаг.
+2. Откройте «Серверы» и вставьте ссылку на сервер или подписку. Можно также добавить сервер по QR-коду или вручную.
+3. Выберите сервер и нажмите на сердце на главном экране. При первом подключении на Android разрешите создание VPN.
+
+На ПК начните с системного прокси. Если программа игнорирует настройки прокси или использует UDP, включите TUN.
+
+## Маршрутизация
+
+Например, чтобы через прокси открывался только один сайт, добавьте в «Маршрутизации» правило для его домена и выберите «Через прокси». Для «Всё остальное» выберите «Напрямую». Если подходят несколько правил, сработает первое сверху.
+
+Правила можно задавать по доменам, IP-адресам, портам, программам и спискам `geosite` и `geoip`. На ПК можно подключить рабочий OpenVPN и отправлять через него только запросы к внутренним ресурсам.
+
+<details>
+<summary>Ещё скриншоты</summary>
+
+<p>
+  <img src="docs/screenshots/routing.webp" width="49%" alt="Маршрутизация на ПК">
+  <img src="docs/screenshots/servers.webp" width="49%" alt="Серверы на ПК">
 </p>
 <p align="center">
-  <img src="docs/screenshots/android-home.webp" width="19%" alt="Android: главный экран">
-  <img src="docs/screenshots/android-servers.webp" width="19%" alt="Android: серверы">
-  <img src="docs/screenshots/android-rules.webp" width="19%" alt="Android: правила">
-  <img src="docs/screenshots/android-achievements.webp" width="19%" alt="Android: ачивки">
-  <img src="docs/screenshots/android-settings.webp" width="19%" alt="Android: настройки">
+  <img src="docs/screenshots/settings.webp" width="76%" alt="Настройки на ПК">
+  <img src="docs/screenshots/android-settings.webp" width="21.7%" alt="Настройки на Android">
+</p>
+<p align="center">
+  <img src="docs/screenshots/android-servers.webp" width="32%" alt="Серверы на Android">
+  <img src="docs/screenshots/android-rules.webp" width="32%" alt="Правила на Android">
+  <img src="docs/screenshots/android-achievements.webp" width="32%" alt="Достижения на Android">
 </p>
 
-## ✨ Возможности
+</details>
 
-- 🔐 **Протоколы:** VLESS (REALITY, XHTTP, Vision), VMess, Trojan, Shadowsocks, SOCKS, Hysteria 2, WireGuard. Ссылку можно вставить, считать с QR-кода или ввести вручную.
-- 🔄 **Подписки** обновляются сами. Выбранный сервер не сбрасывается, даже если провайдер переписал ссылки.
-- 🧭 **Правила:** по доменам, `geosite`, `geoip`, адресам, портам, программам, а на Android — по приложениям. Пресеты переключают наборы правил в один клик.
-- 🌐 **Режимы:** системный прокси или TUN на всю машину, с UDP.
-- 💼 **Рабочий VPN:** через официальный OpenVPN идёт только тот трафик, что вы отправили туда правилами.
-- ⬆️ **Обновления:** Bliss и xray-core обновляются из самого приложения.
-- 🐰 **Ачивки:** считаются на устройстве, в сеть ради них ничего не уходит.
+## Kill Switch
 
-## 📦 Установка
+Если включить Kill Switch, при обрыве связи или ручном отключении интернет будет заблокирован на всём устройстве.
 
-Файлы лежат в [Releases](../../releases).
+- **Windows.** Включите Kill Switch в настройках Bliss. Нужны права администратора. При выходе из Bliss блокировка снимается.
+- **Android.** В настройках Bliss нажмите «Kill Switch». В системных настройках VPN для Bliss включите «Постоянный VPN» и «Блокировать подключения без VPN».
 
-| Система | Файл |
-|---|---|
-| 🪟 Windows 10/11 x64 | `…-windows-x86_64.exe`, установка не нужна |
-| 🐧 Linux x64 (Ubuntu 22.04+, Debian 12+) | `…-linux-amd64.deb` или `…-linux-x86_64.tar.gz` |
-| 🤖 Android 10+ arm64 | `…-android-arm64.apk` |
+## Протоколы и обновления
 
-На ПК движок xray скачивается по кнопке при первом запуске, в APK он уже встроен. Версии до 0.5.16 подписаны другим ключом: перед установкой новой версии старую придётся удалить.
+Bliss поддерживает VLESS (REALITY, XHTTP, Vision), VMess, Trojan, Shadowsocks, SOCKS, Hysteria 2 и WireGuard. Подписки обновляются автоматически.
 
-## 🛠️ Сборка
+На Windows и Android новую версию Bliss можно установить из приложения. На Linux откройте [страницу релизов](https://github.com/Maestix/Bliss/releases/latest) и скачайте новый пакет или архив.
 
-Нужен Rust 1.88+.
+## Лицензия
 
-```sh
-cargo build --release     # Windows
-./build-linux.sh          # Linux: сам проверит и доставит зависимости
-```
-
-Для Android нужны ещё NDK r28+ и Go:
-
-```sh
-android/build-native.sh
-cd android && gradle assembleRelease
-```
-
-Как устроен проект и почему он устроен именно так, описано в [AGENTS.md](AGENTS.md).
-
-## 📜 Лицензия
-
-[GPL-3.0-or-later](LICENSE) с условием по пункту 7(b): строка об авторе в «О программе» должна остаться. Сторонние лицензии перечислены в [NOTICE](NOTICE).
+[GPL-3.0-or-later](LICENSE) с условием по пункту 7(b). Строка об авторе в «О программе» должна остаться. Сторонние лицензии перечислены в [NOTICE](NOTICE).
