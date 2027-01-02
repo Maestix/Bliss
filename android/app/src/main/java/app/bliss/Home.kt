@@ -54,7 +54,7 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun Home(frame: Frame, heart: () -> Unit, openServer: () -> Unit, openTraffic: () -> Unit, c: Commands, add: () -> Unit,
-         openUpdate: () -> Unit = {}) {
+         openUpdate: () -> Unit = {}, openDns: () -> Unit = {}) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // The sky: the desktop's night scene, full width, faded into the
         // ground at both ends so it has no edge (docs/android-design.md).
@@ -83,6 +83,7 @@ fun Home(frame: Frame, heart: () -> Unit, openServer: () -> Unit, openTraffic: (
             }
             UpdateNotice(frame.update, openUpdate)
             TrafficCard(frame, openTraffic)
+            DnsLink(frame, openDns, Modifier.align(Alignment.CenterHorizontally))
             val protection = currentProtection(frame.state)
             val context = androidx.compose.ui.platform.LocalContext.current
             Row(Modifier.align(Alignment.CenterHorizontally).clip(S.pill)

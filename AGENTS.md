@@ -88,6 +88,7 @@ The long-form plan, in Russian, lives outside the repo at
 | crate | package | what lives there |
 |---|---|---|
 | `crates/proto` | `bliss-proto` | pure data: the parsed server — protocol, security, transport — and its redacting types (`server.rs`); a server as a form, written back into a link and read out of one (`form.rs`); share links, one parser per scheme in `link/` (`vless.rs`, `vmess.rs`, `trojan.rs`, `shadowsocks.rs`, `socks.rs`, `hysteria2.rs`, `wireguard.rs`) and the transport and TLS parameters they share (`link/stream.rs`); TOML profile (`profile.rs`), routing rules as written (`routing.rs`), VLESS Encryption parameter (`encryption.rs`), credential redaction (`redact.rs`) |
+| `crates/dns` | `bliss-dns` | optional DNS over HTTPS, injected direct or proxied transport, policy and cache (`lib.rs`), TLS and HTTP (`https.rs`), DNS packets (`wire.rs`). Run `cargo test -p bliss-dns -- --ignored --nocapture` only for live public provider checks. |
 | `crates/core` | `bliss-core` | engine-agnostic: inbound — SOCKS5 and HTTP on one port (`inbound.rs`, `socks5.rs`, `http.rs`), `Outbound` trait, relay, connection tracker, routing matcher (`routing.rs`), geo `.dat` decoder (`geo.rs`), system proxy (`sysproxy.rs`), port→process lookup (`process.rs`); leaving by one interface (`interface.rs`), dialling through one — the VPN's — with its own DNS servers (`through.rs`, `dns.rs`) |
 | `crates/openvpn` | `bliss-openvpn` | the work VPN: the profile rewritten to serve bliss's rules (`profile.rs`), OpenVPN's interactive service and, on Linux, `pkexec` (`service.rs`), its management interface (`management.rs`), one connection from start to finish (`session.rs`) |
 | `crates/xray` | `bliss-xray` | xray config generation for every protocol and transport, written for the engine's version (`config.rs`), process supervision tied to bliss's life — a Job Object, on Linux the parent-death signal (`job.rs`) — GitHub downloader; `tests/engine.rs` carries every kind of link end to end through a real xray (§2) |
@@ -725,7 +726,13 @@ These cost the most time on this project. None of them announce themselves.
   through to the tunnel or out directly; a work site reached some other way
   is exactly what the user did not ask for
   (`a_vpn_route_goes_to_the_vpn_or_nowhere`, seen failing against a fall-through).
-- **Names are never resolved locally for proxied traffic** — `Target` keeps
+- **With DoH enabled**, `Serving` applies the rules to the original name
+  and uses `protected_dns.rs` for destination addresses. Fixed IPs bootstrap
+  HTTPS without the OS resolver. Work VPN DNS is a separate opt-out path
+  confined to its interface. Never forward local suffixes to the fallback.
+  The optional in-memory journal and custom resolver URLs can be private.
+  Keep them out of diagnostics. Only traffic reaching Bliss is covered.
+- **With DoH disabled**, `Target` keeps
   domains as names so DNS does not leak. Direct routes resolve locally, on
   purpose. Consequence: `geoip` rules only match connections that name an
   address; sites by country need `geosite`. The user found that out from
@@ -1944,9 +1951,9 @@ table.
   answering the DNS query and handing out an address bliss can recognise
   again — exists on Android only (`names.rs`, given to the stack as
   `Carrying::names`), where the VPN service names bliss's own DNS address.
-  The desktop's adapter does not answer DNS, on purpose: bliss's own
-  lookups and xray's would get the pool's addresses too, and the user's DNS
-  is dnscrypt-proxy on loopback, which no adapter sees. **The name out of
+  Desktop DoH returns real answers for port 53 on the adapter. No desktop
+  fake-IP pool: bliss and xray would get these addresses too. A loopback
+  DNS service can bypass TUN. **The name out of
   the connection** works on both (`sniff.rs`, below): on the desktop
   whenever the table has a rule of names (`Carrying::sniff`,
   `Router::has_name_rules`, `the_desktop_reads_a_name_out_of_the_connection`),
@@ -2039,8 +2046,9 @@ table.
   is the second wall.
 - **Still missing, and each is a visible hole:** IPv6 is neither carried nor
   blocked, so a machine with working IPv6 reaches IPv6 sites around the
-  tunnel; DNS still goes out the physical interface, which is a leak Windows
-  makes worse by asking every adapter at once; and there is no service or
+  tunnel. Windows DoH in TUN mode sets a resolver on the disposable
+  adapter and installs dynamic WFP port 53 filters. Without DoH the OS
+  can still query physical interfaces. There is no service or
   helper, so TUN needs the whole of bliss running as administrator.
 - **On Linux the device is the kernel's own** (`linux_device.rs`):
   `/dev/net/tun`, one `TUNSETIFF` (`IFF_TUN | IFF_NO_PI`), its address, mask,
@@ -2338,7 +2346,8 @@ why (the second point below). What the real runs taught:
   machine, but OpenVPN logs the whole `PUSH_REPLY` at verb 3 (`D_PUSH`) before
   filtering, and bliss reads them there: `dhcp-option DNS` or 2.6's
   `dns server N address`. Names for the VPN's connections are asked of those
-  servers through the VPN (`dns.rs`); without any, the machine's own resolver.
+  servers through the VPN (`dns.rs`). Without any, only the default mode
+  uses the machine's own resolver. Protected VPN lookups fail closed.
   The CONNECTED state gives the adapter's address, and the adapter is found by
   it (`interface::index_of`).
 - **One OpenVPN at a time.** A connection replaced or switched off leaves

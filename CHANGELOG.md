@@ -1,5 +1,11 @@
 # Release notes
 
+## [0.5.45](https://github.com/Maestix/Bliss/releases/tag/v0.5.45)
+
+- Open DNS protection from the home screen on desktop and Android. Choose a DNS over HTTPS provider, compare response times or use your own server.
+- Block domains and subdomains, or send local names to a separate resolver. Without TUN, protection covers only DNS requests that reach Bliss.
+- Search the optional in-memory journal by domain or record type. It holds the last 20 queries and resets when you switch servers.
+
 ## [0.5.44](https://github.com/Maestix/Bliss/releases/tag/v0.5.44)
 
 - The desktop server editor now reads only the field it needs. Typing no longer copies the entire form for every visible field.

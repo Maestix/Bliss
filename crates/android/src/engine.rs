@@ -836,6 +836,10 @@ impl Engine {
                     }
                     return;
                 }
+                // A user can apply new settings while the engine is starting.
+                if let Ok(running) = &result {
+                    running.serving.configure_dns(&self.profile.doh);
+                }
                 match result {
                     Ok(running) if running.doubt.is_some() => {
                         // «Автовыбор» kept the TUN over a server nothing
@@ -872,6 +876,9 @@ impl Engine {
                 }
                 match (result, self.running.as_mut()) {
                     (Ok(latency), Some(running)) => {
+                        // The TUN stays up across switches. Only a successful
+                        // switch of the current epoch can start a new DNS session.
+                        running.serving.start_dns_session(&self.profile.doh);
                         running.link = link.clone();
                         running.latency = latency;
                         // `since` stays: the tunnel was up all along, and
@@ -1063,6 +1070,32 @@ impl Engine {
 
     fn ui(&mut self, command: UiCommand) {
         match command {
+            UiCommand::SetDoh { config } => {
+                if let Err(why) = bliss_core::doh::validate(&config) {
+                    self.toast(why, true, false);
+                } else {
+                    let old = std::mem::replace(&mut self.profile.doh, *config);
+                    if self.save() {
+                        if let Some(run) = &self.running {
+                            run.serving.configure_dns(&self.profile.doh);
+                        }
+                        self.toast("Настройки DNS сохранены", false, false);
+                    } else {
+                        self.profile.doh = old;
+                        self.toast("Не удалось сохранить DNS", true, false);
+                    }
+                }
+            }
+            UiCommand::ProbeDns => {
+                if let Some(run) = &self.running {
+                    run.serving.dns_action(true);
+                }
+            }
+            UiCommand::ClearDns => {
+                if let Some(run) = &self.running {
+                    run.serving.dns_action(false);
+                }
+            }
             UiCommand::Hello { .. } => {}
             UiCommand::Import { text, attempt } => self.import_attempt(&text, attempt),
             UiCommand::Select { index, key } => {
@@ -1342,6 +1375,7 @@ impl Engine {
         let login = self.login.clone();
         let version = self.version;
         let names = Arc::clone(&self.names);
+        let doh = self.profile.doh.clone();
         let shut_out = shut_out_of(&self.paths.files);
         let link = self.current_link().unwrap_or_default();
         let keep = self.settings.auto_server;
@@ -1355,6 +1389,7 @@ impl Engine {
                 let result = match started {
                     Ok((socks, version)) => {
                         let up = Up {
+                            doh,
                             keep,
                             link,
                             socks,
@@ -3325,6 +3360,13 @@ impl Engine {
                 .collect()
         });
         let frame = Frame {
+            doh: self.profile.doh.clone(),
+            dns_status: self
+                .running
+                .as_ref()
+                .and_then(|r| r.serving.resolver())
+                .map(|d| d.status())
+                .unwrap_or_default(),
             state: match self.state {
                 State::Off => "off",
                 State::Busy => "busy",
@@ -3657,6 +3699,7 @@ async fn spawn_engine(
 /// What a start hands the stack once its engine is up.
 #[cfg(target_os = "android")]
 struct Up {
+    doh: bliss_proto::Doh,
     /// «Автовыбор»: a failed check keeps the TUN (`Running::doubt`).
     keep: bool,
     link: String,
@@ -3683,6 +3726,7 @@ async fn bring_up(
     own: &mpsc::WeakUnboundedSender<Cmd>,
 ) -> Result<Running, String> {
     let Up {
+        doh,
         keep,
         link,
         socks,
@@ -3709,6 +3753,7 @@ async fn bring_up(
         .with_datagrams(SocketAddr::new(socks.ip(), door), login.pass),
     );
     let serving = Arc::new(Serving::new(outbound, tracker, router));
+    serving.configure_dns(&doh);
     let mut carrying = bliss_tun::Carrying::new(Arc::clone(&serving), bliss_tun::Gateway);
     // The service names DNS_ADDRESS as the phone's DNS server, and answers
     // there are what lets domain and geosite rules see TUN connections.
@@ -3884,6 +3929,74 @@ async fn handshake(host: &str, port: u16) -> Option<u32> {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[tokio::test]
+    async fn only_the_current_server_switch_replaces_the_dns_session() {
+        let dir = std::env::temp_dir().join(format!("bliss-dns-switch-{}", std::process::id()));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (frames, _view) = watch::channel(Frame::default());
+        let mut engine = Engine::load(
+            Paths {
+                files: dir.clone(),
+                libs: dir.clone(),
+                socket: dir.join("s"),
+            },
+            tx.downgrade(),
+            frames,
+        );
+        let socks = "127.0.0.1:1".parse().unwrap();
+        let serving = Arc::new(Serving::new(
+            Arc::new(bliss_core::SocksOutbound::new(
+                socks,
+                bliss_core::EngineInfo {
+                    kind: "test",
+                    version: String::new(),
+                    external: true,
+                },
+            )),
+            Arc::new(Tracker::new()),
+            Arc::new(Router::proxy_everything()),
+        ));
+        let probes = Arc::new(AtomicUsize::new(0));
+        let count = probes.clone();
+        serving.dns_interface(Arc::new(move |_, _| {
+            count.fetch_add(1, Ordering::Relaxed);
+            Box::pin(async { Err(std::io::Error::other("offline")) })
+        }));
+        engine.profile.doh = bliss_proto::Doh {
+            enabled: true,
+            proxy: false,
+            provider: "auto".into(),
+            ..Default::default()
+        };
+        serving.configure_dns(&engine.profile.doh);
+        let old = serving.resolver().unwrap();
+        engine.running = Some(Running {
+            link: "old".into(),
+            socks,
+            serving: serving.clone(),
+            stack: tokio::spawn(async {}),
+            doubt: None,
+            since: 0,
+            latency: 10,
+            version: bliss_xray::Version::parse("26.11.9").unwrap(),
+        });
+        engine.epoch = 5;
+        engine.obey(Cmd::Switched(4, "stale".into(), Ok(20)));
+        assert!(Arc::ptr_eq(&old, &serving.resolver().unwrap()));
+        engine.obey(Cmd::Switched(5, "next".into(), Ok(30)));
+        let next = serving.resolver().unwrap();
+        assert!(!Arc::ptr_eq(&old, &next));
+        assert_eq!(next.status().cached, 0);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while next.status().results.is_empty() || old.status().results.is_empty() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(probes.load(Ordering::Relaxed), 6);
+    }
 
     #[tokio::test]
     async fn a_refresh_during_a_sweep_discards_obsolete_measurements() {

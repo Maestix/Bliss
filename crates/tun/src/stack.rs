@@ -301,6 +301,9 @@ impl Carrying {
     /// answered is still on its way when the connection arrives, and each
     /// of a page's connections used to ask again, through the server.
     async fn real_address(&self, name: &str) -> Option<std::net::Ipv4Addr> {
+        if let Some(dns) = self.serving.resolver() {
+            return dns.lookup(name).await.ok();
+        }
         if let Some(known) = self.addresses.get(name) {
             return known;
         }
@@ -563,6 +566,19 @@ pub async fn serve<D>(packets: D, carrying: Arc<Carrying>) -> io::Result<()>
 where
     D: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    // Bind direct DoH sockets to the original uplink, never back into TUN.
+    let weak = Arc::downgrade(&carrying);
+    carrying.serving.dns_interface(Arc::new(move |addr, _| {
+        let active = weak.upgrade();
+        Box::pin(async move {
+            if let Some(carrying) = active {
+                dial_direct(addr, carrying.gateway).await
+            } else {
+                Ok(Box::new(tokio::net::TcpStream::connect(addr).await?)
+                    as bliss_core::BoxedStream)
+            }
+        })
+    }));
     let mut config = IpStackConfig::default();
     config
         .mtu(MTU)
@@ -601,7 +617,17 @@ where
                 let carrying = Arc::clone(&carrying);
                 flows.spawn(async move {
                     let target = tcp.peer_addr();
-                    if let Err(e) = carry(tcp, carrying).await {
+                    let result = if target.port() == 53 {
+                        let mut changes = carrying.serving.dns_changes();
+                        tokio::select! {
+                            biased;
+                            _ = changes.changed() => Ok(()),
+                            result = carry(tcp, carrying) => result,
+                        }
+                    } else {
+                        carry(tcp, carrying).await
+                    };
+                    if let Err(e) = result {
                         tracing::debug!("tun: {target} — {e}");
                     }
                 });
@@ -610,7 +636,8 @@ where
                 let carrying = Arc::clone(&carrying);
                 flows.spawn(async move {
                     let target = udp.peer_addr();
-                    if let Err(e) = carry_datagrams(udp, carrying).await {
+                    let result = carry_datagrams(udp, carrying).await;
+                    if let Err(e) = result {
                         tracing::debug!("tun: udp {target} — {e}");
                     }
                 });
@@ -630,6 +657,12 @@ async fn carry(mut client: IpStackTcpStream, carrying: Arc<Carrying>) -> io::Res
     let Carrying {
         serving, gateway, ..
     } = &*carrying;
+    if client.peer_addr().port() == 53 && serving.resolver().is_some() {
+        let peer = client.peer_addr();
+        return serving
+            .dns_tcp(client, |q, reply| carrying.adapt_dns(peer, q, reply))
+            .await;
+    }
     // An address, unless bliss answered the lookup itself (`names`): a TUN
     // sees what the program put in the packet, and the name it looked up
     // first is gone by then.
@@ -698,13 +731,18 @@ async fn carry(mut client: IpStackTcpStream, carrying: Arc<Carrying>) -> io::Res
         return Ok(());
     }
 
+    let resolved = if seen.is_none() {
+        serving.destination(&target, decision.route).await?
+    } else {
+        target.clone()
+    };
     let upstream = match (decision.route, seen) {
         // Straight to the address the program chose, which a name read out
         // of its connection only explains.
         (Route::Direct, Some(ip)) => {
             dial_direct(SocketAddr::new(ip, target.port()), *gateway).await
         }
-        (Route::Direct, None) => match resolve(&target).await {
+        (Route::Direct, None) => match resolve(&resolved).await {
             Ok(addr) => dial_direct(addr, *gateway).await,
             Err(e) => Err(e),
         },
@@ -715,7 +753,7 @@ async fn carry(mut client: IpStackTcpStream, carrying: Arc<Carrying>) -> io::Res
             let at = Target::Socket(SocketAddr::new(ip, target.port()));
             serving.dial_tunnelled(route, &at).await
         }
-        (route, None) => serving.dial_tunnelled(route, &target).await,
+        (route, None) => serving.dial_tunnelled(route, &resolved).await,
     };
     let mut upstream = match upstream {
         Ok(upstream) => upstream,
@@ -795,7 +833,27 @@ async fn read_first(client: &mut IpStackTcpStream) -> Vec<u8> {
 /// blocked flow is answered by dropping it because there is nothing to close,
 /// and a direct flow is bound to the real interface for the same reason a
 /// direct connection is.
-async fn carry_datagrams(client: IpStackUdpStream, carrying: Arc<Carrying>) -> io::Result<()> {
+async fn carry_datagrams(mut client: IpStackUdpStream, carrying: Arc<Carrying>) -> io::Result<()> {
+    if client.peer_addr().port() != 53 {
+        return datagram_route(&mut client, carrying).await;
+    }
+    // ipstack removes a dropped tuple asynchronously. Reuse its reader
+    // across policy changes or the first packet on the old tuple can be
+    // sent to a closed channel. Only the old upstream must be discarded.
+    let mut changes = carrying.serving.dns_changes();
+    loop {
+        tokio::select! {
+            biased;
+            change = changes.changed() => if change.is_err() { return Ok(()); },
+            result = datagram_route(&mut client, carrying.clone()) => return result,
+        }
+    }
+}
+
+async fn datagram_route(client: &mut IpStackUdpStream, carrying: Arc<Carrying>) -> io::Result<()> {
+    if client.peer_addr().port() == 53 && carrying.serving.resolver().is_some() {
+        return protected_lookups(client, carrying).await;
+    }
     if let Some((dns, names)) = &carrying.names
         && client.peer_addr() == *dns
     {
@@ -809,7 +867,6 @@ async fn carry_datagrams(client: IpStackUdpStream, carrying: Arc<Carrying>) -> i
         carrying.refuse_datagrams(client.local_addr(), client.peer_addr(), &[]);
         return Ok(());
     };
-    let mut client = client;
     let mut first = Vec::new();
     if carrying.reads_names()
         && let Target::Socket(_) = target
@@ -858,12 +915,13 @@ async fn carry_datagrams(client: IpStackUdpStream, carrying: Arc<Carrying>) -> i
         return Ok(());
     }
 
+    let resolved = serving.destination(&target, decision.route).await?;
     let upstream = match decision.route {
-        Route::Direct => match resolve(&target).await {
+        Route::Direct => match resolve(&resolved).await {
             Ok(addr) => bind_direct(addr, *gateway).await,
             Err(e) => Err(e),
         },
-        route => serving.bind_tunnelled(route, &target).await,
+        route => serving.bind_tunnelled(route, &resolved).await,
     };
     let upstream = match upstream {
         Ok(upstream) => upstream,
@@ -953,6 +1011,59 @@ fn port_unreachable(app: SocketAddr, far: SocketAddr, payload: &[u8]) -> Option<
     Some(packet)
 }
 
+impl Carrying {
+    fn adapt_dns(&self, peer: SocketAddr, q: &[u8], reply: Vec<u8>) -> Vec<u8> {
+        match &self.names {
+            Some((addr, names)) if *addr == peer => phone_dns(names, q, reply),
+            _ => reply,
+        }
+    }
+}
+
+// Preserve Android's domain-based routing on both TCP and UDP. Never
+// turn a block, a resolver error or an empty answer into a fake address.
+fn phone_dns(names: &FakeNames, q: &[u8], reply: Vec<u8>) -> Vec<u8> {
+    if reply.get(3).is_none_or(|flags| flags & 15 != 0) {
+        return reply;
+    }
+    if let Some(question) = bliss_core::doh::Question::parse(q) {
+        if question.kind == 1 && !bliss_core::doh::has_ipv4(q, &reply) {
+            return reply;
+        }
+        // EDNS padding can exceed the legacy parser's 512-byte limit.
+        // It only needs the validated question, not the additional section.
+        if let Some(Answer::Faked { reply, .. } | Answer::Ready(reply)) =
+            names.answer(&q[..question.end])
+        {
+            return reply;
+        }
+    }
+    reply
+}
+
+async fn protected_lookups(
+    client: &mut IpStackUdpStream,
+    carrying: Arc<Carrying>,
+) -> io::Result<()> {
+    use tokio::io::AsyncReadExt;
+    let mut buf = vec![0; usize::from(MTU)];
+    loop {
+        let n = match tokio::time::timeout(LOOKUP_IDLE, client.read(&mut buf)).await {
+            Ok(Ok(0)) | Err(_) => return Ok(()),
+            Ok(result) => result?,
+        };
+        let q = &buf[..n];
+        let Some(question) = bliss_core::doh::Question::parse(q) else {
+            continue;
+        };
+        let Some(reply) = carrying.serving.dns_reply(q).await else {
+            return Ok(());
+        };
+        let reply = carrying.adapt_dns(client.peer_addr(), q, reply);
+        client.write_all(&question.fit(q, reply)).await?;
+    }
+}
+
 /// Where the lookups `names` does not answer itself go: through the tunnel.
 const UPSTREAM_DNS: SocketAddr =
     SocketAddr::new(IpAddr::V4(std::net::Ipv4Addr::new(1, 1, 1, 1)), 53);
@@ -964,7 +1075,7 @@ const LOOKUP_WAIT: Duration = Duration::from_secs(5);
 
 /// The lookups sent to bliss's own DNS address, one datagram at a time.
 async fn answer_lookups(
-    mut client: IpStackUdpStream,
+    client: &mut IpStackUdpStream,
     names: Arc<FakeNames>,
     carrying: Arc<Carrying>,
 ) -> io::Result<()> {
@@ -2199,5 +2310,39 @@ mod tests {
             Route::Proxy
         );
         assert_eq!(decide(&serving, &target, None).route, Route::Proxy);
+    }
+
+    #[test]
+    fn protected_phone_dns_preserves_domain_routing_and_negative_answers() {
+        let names = FakeNames::new();
+        let q = crate::names::query_a(42, "site.example");
+        let question = bliss_core::doh::Question::parse(&q).unwrap();
+        for rcode in [0, 2, 3] {
+            let negative = question.error(&q, rcode);
+            assert_eq!(phone_dns(&names, &q, negative.clone()), negative);
+        }
+        let mut r = question.error(&q, 0);
+        r[7] = 1;
+        r.extend([0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 203, 0, 113, 1]);
+        let fake = phone_dns(&names, &q, r);
+        let addr = crate::names::first_a(&fake, 42).unwrap();
+        assert!(FakeNames::is_fake(addr));
+        assert_eq!(names.name_of(addr).as_deref(), Some("site.example"));
+    }
+
+    #[test]
+    fn padded_edns_keeps_the_phone_name_mapping() {
+        let names = FakeNames::new();
+        let mut q = crate::names::query_a(7, "office.example");
+        q[11] = 1;
+        q.extend([0, 0, 41, 4, 208, 0, 0, 0, 0, 2, 4, 0, 12, 2, 0]);
+        q.resize(q.len() + 512, 0);
+        let mut r = bliss_core::doh::Question::parse(&q).unwrap().error(&q, 0);
+        r[7] = 1;
+        r.extend([0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 203, 0, 113, 1]);
+        let answer = phone_dns(&names, &q, r);
+        let ip = crate::names::first_a(&answer, 7).unwrap();
+        assert_eq!(names.name_of(ip).as_deref(), Some("office.example"));
+        assert!(bliss_core::doh::valid_response(&q, &answer));
     }
 }

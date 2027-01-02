@@ -81,8 +81,9 @@ fn UpdateNotice(
 }
 
 #[component]
-pub(super) fn Connection(frame: Frame, tab: Signal<Tab>, screen: Signal<Screen>) -> Element {
+pub(super) fn Connection(frame: Frame, tab: Signal<Tab>, mut screen: Signal<Screen>) -> Element {
     let reason = frame.error.clone().unwrap_or_default();
+    let (dns_text, dns_tone) = super::dns::indicator(&frame);
     let controller = use_context::<Controller>();
 
     rsx! {
@@ -125,6 +126,11 @@ pub(super) fn Connection(frame: Frame, tab: Signal<Tab>, screen: Signal<Screen>)
                     }
                 }
             }
+            if let Some(err) = &frame.dns_error {
+                div { role: "alert", style: "color:#f2a7ad;overflow-wrap:anywhere",
+                    "Защита DNS в TUN не настроена: {err}"
+                }
+            }
             if frame.blocked {
                 div { style: "padding:12px;color:#f2a7ad;font-size:14px",
                     "Kill Switch заблокировал интернет. Подключитесь к серверу или выключите защиту в настройках."
@@ -156,6 +162,15 @@ pub(super) fn Connection(frame: Frame, tab: Signal<Tab>, screen: Signal<Screen>)
 
                 TabBar {
                     tab,
+                    dns: rsx! {
+                        button {
+                            class: "dns-link {dns_tone}",
+                            title: "Открыть защиту DNS",
+                            onclick: move |_| screen.set(Screen::Dns),
+                            crate::icons::Shield { size: 15, color: "currentColor" }
+                            "{dns_text}"
+                        }
+                    },
                     meta: match tab() {
                         // The rates alone: the axis under the chart already
                         // says it spans the last seconds. Said here too, the
@@ -503,7 +518,7 @@ fn AddServerCard(frame: Frame) -> Element {
 // --- the tabbed card ------------------------------------------------------
 
 #[component]
-fn TabBar(mut tab: Signal<Tab>, meta: Element) -> Element {
+fn TabBar(mut tab: Signal<Tab>, dns: Element, meta: Element) -> Element {
     rsx! {
         // One line, of one height under every tab. What a tab shows beside the
         // tabs fits on that line whole or wraps onto a second one, which the
@@ -524,6 +539,7 @@ fn TabBar(mut tab: Signal<Tab>, meta: Element) -> Element {
                     "{one.label()}"
                 }
             }
+            {dns}
             div { style: "margin-left:auto;white-space:nowrap", {meta} }
         }
     }

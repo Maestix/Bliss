@@ -6,6 +6,9 @@
 //! needs no timer and no reactor, so the UI works whatever executor renders it
 //! — which also means swapping WebView2 for Blitz changes nothing here.
 
+#[cfg(windows)]
+mod dns_guard;
+
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -166,6 +169,9 @@ pub struct CheckResult {
 /// Everything the window shows, recomputed each tick.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Frame {
+    pub doh: bliss_proto::Doh,
+    pub dns_status: bliss_core::doh::Status,
+    pub dns_error: Option<String>,
     pub state: State,
     pub kill_switch: bool,
     pub blocked: bool,
@@ -477,6 +483,9 @@ impl std::fmt::Debug for Link {
 
 #[derive(Debug)]
 pub enum Command {
+    SetDoh(Box<bliss_proto::Doh>),
+    ProbeDns,
+    ClearDns,
     // Start and Stop exist for the tray menu, which wants the explicit verbs
     // rather than a toggle whose meaning depends on state the menu cannot see.
     #[allow(dead_code, reason = "the tray menu lands in 1.8")]
@@ -844,6 +853,7 @@ pub fn spawn(setup: Setup) -> std::io::Result<Controller> {
 fn initial_frame(setup: &Setup) -> Frame {
     let mut frame = Frame {
         state: State::Stopped,
+        doh: setup.profile.doh.clone(),
         error: setup.problem.clone(),
         listen: format!(
             "socks {} · http {}",
@@ -1187,6 +1197,8 @@ async fn drive(
     loop {
         #[cfg(windows)]
         system_proxy.protect(&setup, running.as_ref(), false);
+        #[cfg(windows)]
+        system_proxy.protect_dns(&setup, running.as_mut());
         system_proxy.follow_rules(&setup);
         // Coalesce list changes while old probes drain. A request made
         // straight from reload_servers could be lost to the running sweep.
@@ -2242,6 +2254,33 @@ async fn drive(
                         let state = frames.borrow().vpn.state.clone();
                         publish_vpn(&frames, &setup.profile, state);
                     }
+                    Command::SetDoh(config) => {
+                        if let Err(message) = bliss_core::doh::validate(&config) {
+                            toaster.show(&frames, message, true);
+                        } else {
+                            let mut next = setup.profile.clone();
+                            next.doh = *config;
+                            match save_profile(&mut store, &next) {
+                                Ok(()) => {
+                                    setup.profile = next;
+                                    if let Some(parts) = running.as_ref() {
+                                        parts.serving.configure_dns(&setup.profile.doh);
+                                    }
+                                    frames.send_modify(|f| {
+                                        f.doh = setup.profile.doh.clone();
+                                        f.dns_status = Default::default();
+                                    });
+                                    toaster.show(&frames, "Настройки DNS сохранены", false);
+                                }
+                                Err(e) => toaster.show(&frames, format!("DNS не сохранён: {e}"), true),
+                            }
+                        }
+                    }
+                    Command::ProbeDns | Command::ClearDns => {
+                        if let Some(parts) = running.as_ref() {
+                            parts.serving.dns_action(matches!(command, Command::ProbeDns));
+                        }
+                    }
                     Command::KillSwitch(on) => {
                         let mut next = setup.profile.clone();
                         next.inbound.kill_switch = on;
@@ -2595,6 +2634,37 @@ impl SystemProxy {
         }
     }
 
+    #[cfg(windows)]
+    fn protect_dns(&self, setup: &Setup, running: Option<&mut Running>) {
+        let error = running.and_then(|running| {
+            let Some(tun) = running.tun.as_ref().filter(|tun| !tun.stopped()) else {
+                running.dns_guard = None;
+                return None;
+            };
+            let luid = tun.dns_luid();
+            let slot = &mut running.dns_guard;
+            let guard = match slot {
+                Some(guard) if guard.luid == luid => guard,
+                _ => slot.insert(dns_guard::DnsGuard::new(luid)),
+            };
+            guard
+                .update(
+                    setup.profile.doh.enabled,
+                    Instant::now(),
+                    crate::kill_switch::Block::dns,
+                    |on| tun.set_dns(on).map_err(|e| e.to_string()),
+                )
+                .map(str::to_owned)
+        });
+        self.frames.send_if_modified(|frame| {
+            if frame.dns_error == error {
+                return false;
+            }
+            frame.dns_error = error;
+            true
+        });
+    }
+
     /// Cover the gap before routes or the system proxy are restored. A
     /// listening local bridge alone cannot prove a new tunnel works.
     #[cfg(windows)]
@@ -2708,6 +2778,10 @@ struct Running {
     /// The adapter, while there is one. Dropping it takes the routes away and
     /// removes the adapter, which is the whole of putting the machine back.
     tun: Option<bliss_tun::Tun>,
+    // Drop the WFP session with this tunnel, before the next server's
+    // bootstrap lookup. The Kill Switch has its own independent lifetime.
+    #[cfg(windows)]
+    dns_guard: Option<dns_guard::DnsGuard<crate::kill_switch::Block>>,
     /// One is on its way up. Without this a second click while the driver is
     /// still installing starts a second adapter, and the first one is orphaned
     /// the moment the second arrives.
@@ -3987,6 +4061,8 @@ async fn stop_now(running: &mut Option<Running>, frames: &watch::Sender<Frame>) 
     }
     frames.send_modify(|f| {
         f.state = State::Stopped;
+        f.dns_status = Default::default();
+        f.dns_error = None;
         f.error = None;
         f.uptime = String::new();
         f.latency_ms = None;
@@ -4043,6 +4119,9 @@ async fn start(setup: &Setup, selected: usize, wiring: Wiring<'_>) -> Option<Run
     let server = setup.server(selected)?;
     frames.send_modify(|f| {
         f.state = State::Starting;
+        // No probe result, provider or journal carries over to a new session.
+        f.dns_status = Default::default();
+        f.dns_error = None;
         f.missed_probes = 0;
         f.error = None;
         // Both belong to the session that just ended. The uptime in particular
@@ -4145,6 +4224,7 @@ async fn start(setup: &Setup, selected: usize, wiring: Wiring<'_>) -> Option<Run
         Arc::clone(router),
     ));
     serving.set_vpn(vpn.clone());
+    serving.configure_dns(&setup.profile.doh);
 
     let mut inbounds = Vec::new();
     for listener in bound {
@@ -4165,6 +4245,7 @@ async fn start(setup: &Setup, selected: usize, wiring: Wiring<'_>) -> Option<Run
     let bridge = xray.socks_addr();
     frames.send_modify(|f| {
         f.state = State::Running;
+        f.dns_error = None;
         f.engine = format!("xray-core {version}");
         f.bridge_port = bridge.port();
         f.error = None;
@@ -4178,6 +4259,8 @@ async fn start(setup: &Setup, selected: usize, wiring: Wiring<'_>) -> Option<Run
         latency: None,
         inbounds,
         tun: None,
+        #[cfg(windows)]
+        dns_guard: None,
         tun_rising,
         since: Instant::now(),
         serving,
@@ -4777,6 +4860,10 @@ fn publish(
     let mut scale = last.scale.max(SCALE_FLOOR);
 
     frames.send_modify(|f| {
+        f.dns_status = running
+            .and_then(|r| r.serving.resolver())
+            .map(|d| d.status())
+            .unwrap_or_default();
         f.up_total = up;
         f.down_total = down;
         f.opened = opened;

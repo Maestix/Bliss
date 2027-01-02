@@ -908,3 +908,92 @@ button.pick:hover,select.pick:hover,.process-head:hover,.warning-fold:hover {bac
   .table-controls .search {min-width:85px!important;}
 }
 .section-title svg {color:var(--color-accent);}
+
+/* DNS settings. Let the available card width determine when the fields wrap. */
+.dns-page, .dns-scroll {
+  display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; gap: 12px;
+}
+.dns-page { padding: 18px 20px 18px 12px; }
+.dns-page .dns-summary {
+  background: linear-gradient(110deg, var(--glow), transparent 65%), var(--color-surface);
+}
+.dns-health, .dns-link {
+  display: inline-flex; align-items: center; gap: 8px; color: var(--color-neutral-300);
+}
+.dns-health { font: 700 17px/1.4 var(--font-heading); }
+.dns-link {
+  border-radius: 8px; height: 30px; padding: 0 10px; font-size: var(--text-small);
+  background: rgba(239,232,245,.05); cursor: pointer; white-space: nowrap;
+}
+.dns-link:hover { background: var(--glow); }
+.dns-health.active, .dns-link.active { color: var(--color-good); }
+.dns-health.failed, .dns-link.failed { color: #ff969c; }
+.dns-card {
+  flex: none; display: flex; flex-direction: column; min-width: 0; gap: 14px;
+  padding: 16px; border-radius: 12px; box-shadow: var(--shadow-sm);
+  background-color: var(--color-surface); font-size: var(--text-small);
+}
+.compact .dns-card { padding: 10px; gap: 10px; }
+.dns-head, .dns-footer {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 8px 16px;
+}
+.dns-head .section-title { padding: 0; }
+.dns-summary .check-row { margin-block: -6px !important; }
+.dns-nav {
+  display: flex; flex-wrap: wrap; gap: 0 6px;
+  box-shadow: inset 0 -1px var(--color-divider);
+}
+.dns-nav button {
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  padding: 9px 12px; color: var(--color-neutral-400); cursor: pointer;
+  border-radius: 7px 7px 0 0;
+}
+.dns-nav button:hover { color: var(--color-text); background: var(--glow); }
+.dns-nav button[aria-pressed="true"] {
+  color: var(--color-accent); box-shadow: inset 0 -2px var(--color-accent);
+}
+.dns-stack, .dns-field, .dns-status {
+  display: flex; flex-direction: column; gap: 12px; min-width: 0;
+}
+.dns-providers, .dns-endpoint { display: flex; gap: 6px; flex-wrap: wrap; }
+.dns-providers button.pick.chosen {
+  box-shadow: inset 0 0 0 1px var(--ring-glow);
+}
+.dns-pair {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 10px 24px;
+}
+.dns-endpoint { gap: 10px 16px; }
+.dns-endpoint > :first-child { flex: 3 1 290px; }
+.dns-endpoint > :last-child { flex: 1 1 160px; }
+.dns-field { gap: 6px; font-weight: 700; }
+.dns-field .field {
+  appearance: none; width: 100%; min-width: 0; padding: 10px 12px;
+  border: 0; border-radius: 8px; color: var(--color-text); caret-color: var(--color-accent);
+  font: 500 var(--text-small)/1.5 var(--font-body);
+  box-shadow: inset 0 0 0 1px var(--color-divider);
+  transition: box-shadow .14s ease;
+}
+.dns-field textarea { resize: vertical; min-height: 62px; max-height: 200px; }
+.dns-field .field:hover { box-shadow: inset 0 0 0 1px var(--ring-glow); }
+.dns-field:focus-within { color: var(--color-accent-300); }
+.shell .dns-field .field:not(.bare):focus {
+  box-shadow: inset 0 0 0 1px var(--color-accent), 0 0 0 3px var(--glow);
+}
+.dns-note { color: var(--color-neutral-400); line-height: 1.5; }
+.dns-log { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: left; }
+.dns-log th, .dns-log td { padding: 8px 10px; border-bottom: 1px solid var(--color-divider); }
+.dns-log th { font-weight: 600; color: var(--color-neutral-400); }
+.dns-log th:first-child { width: 108px; }
+.dns-log th:last-child { width: 90px; }
+.dns-log td:first-child { color: var(--color-neutral-400); font-family: Consolas, monospace; }
+.dns-log td:nth-child(2) { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.dns-log td:last-child { color: var(--color-accent-300); }
+.dns-log tr:last-child td { border: 0; }
+.dns-footer { padding-top: 12px; border-top: 1px solid var(--color-divider); }
+.dns-footer > :last-child { margin-left: auto; }
+.dns-status { gap: 2px; font-variant-numeric: tabular-nums; }
+.dns-error { color: #ff969c; overflow-wrap: anywhere; }
+.dns-footer .dns-error { flex: 1 1 300px; }
+.dns-error button { margin-right: 6px; }

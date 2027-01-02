@@ -47,6 +47,10 @@ impl Resolver {
     }
 
     /// Whether there is anyone to ask.
+    pub fn first(&self) -> Option<SocketAddr> {
+        self.servers.first().copied()
+    }
+
     pub fn has_servers(&self) -> bool {
         !self.servers.is_empty()
     }

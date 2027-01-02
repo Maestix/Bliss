@@ -55,6 +55,9 @@ impl Inbound {
 /// separately grew the signatures past the point where the order of the
 /// arguments was the only thing telling them apart.
 pub struct Serving {
+    pub(crate) dns: RwLock<Option<Arc<bliss_dns::Resolver>>>,
+    pub(crate) outside: Arc<RwLock<Option<Arc<bliss_dns::Dial>>>>,
+    pub(crate) dns_epoch: tokio::sync::watch::Sender<u64>,
     pub outbound: Arc<dyn Outbound>,
     pub tracker: Arc<Tracker>,
     /// Behind a lock so the rules can change under live traffic; see
@@ -72,6 +75,9 @@ pub struct Serving {
 impl Serving {
     pub fn new(outbound: Arc<dyn Outbound>, tracker: Arc<Tracker>, router: Arc<Router>) -> Self {
         Self {
+            dns: RwLock::default(),
+            outside: Arc::default(),
+            dns_epoch: tokio::sync::watch::Sender::new(0),
             outbound,
             tracker,
             router: RwLock::new(router),
@@ -267,11 +273,25 @@ async fn dial_and_relay(
         return Ok(());
     }
 
-    let dialled = match decision.route {
-        Route::Direct => dial_direct(&target).await,
-        // Blocked returned above: the tunnel, or the VPN.
-        route => serving.dial_tunnelled(route, &target).await,
-    };
+    let epoch = (target.port() == 53).then(|| serving.dns_changes());
+    if target.port() == 53 && serving.resolver().is_some() {
+        if socks {
+            socks5::reply(&mut client, 0).await?;
+        } else if replay.is_empty() {
+            http::established(&mut client).await?;
+        } else {
+            return Ok(());
+        }
+        return serving.dns_tcp(client, |_, reply| reply).await;
+    }
+    let dialled = async {
+        let remote = serving.destination(&target, decision.route).await?;
+        match decision.route {
+            Route::Direct => dial_direct(&remote).await,
+            route => serving.dial_tunnelled(route, &remote).await,
+        }
+    }
+    .await;
     let mut upstream = match dialled {
         Ok(stream) => stream,
         Err(e) => {
@@ -324,7 +344,15 @@ async fn dial_and_relay(
         conn.rule
     );
 
-    relay(client, upstream, conn).await
+    if let Some(mut epoch) = epoch {
+        tokio::select! {
+            biased;
+            _ = epoch.changed() => Ok(()),
+            result = relay(client, upstream, conn) => result,
+        }
+    } else {
+        relay(client, upstream, conn).await
+    }
 }
 
 /// Dial without the tunnel.

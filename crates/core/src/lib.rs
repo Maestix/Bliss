@@ -5,10 +5,12 @@
 //! xray-core; stage 3 implements it with our own VLESS stack. Nothing else in
 //! this crate changes when that happens, which is the whole point.
 
+pub use bliss_dns as doh;
 mod dns;
 mod inbound;
 mod outbound;
 mod process;
+mod protected_dns;
 mod relay;
 mod socks5;
 mod target;

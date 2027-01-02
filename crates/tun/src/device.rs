@@ -30,6 +30,8 @@ pub const MTU: u16 = 1500;
 /// includes the process being killed: the routes into it die with it, which is
 /// why none of them are written down anywhere (see `net::Routes`).
 pub struct Device {
+    adapter: std::sync::Arc<Adapter>,
+    dns_set: std::sync::atomic::AtomicBool,
     session: AsyncSession,
     interface: crate::net::Interface,
 }
@@ -64,6 +66,8 @@ impl Device {
             .map_err(|e| io::Error::other(format!("could not start the wintun session: {e}")))?;
 
         Ok(Self {
+            adapter,
+            dns_set: Default::default(),
             // The session holds the adapter, so both live as long as this does.
             session: AsyncSession::from(session),
             interface,
@@ -75,6 +79,18 @@ impl Device {
         self.interface
     }
 
+    // Only change the disposable Bliss adapter. No uplink DNS settings
+    // are read, copied or replaced.
+    pub fn set_dns(&self, enabled: bool) -> io::Result<()> {
+        let address = [std::net::IpAddr::V4(std::net::Ipv4Addr::new(10, 27, 0, 1))];
+        self.adapter
+            .set_dns_servers(if enabled { &address } else { &[] })
+            .map_err(|e| io::Error::other(e.to_string()))?;
+        self.dns_set
+            .store(enabled, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+
     /// The packets themselves, as something to read and write.
     pub fn session(&self) -> AsyncSession {
         self.session.clone()
@@ -83,6 +99,9 @@ impl Device {
 
 impl Drop for Device {
     fn drop(&mut self) {
+        if self.dns_set.load(std::sync::atomic::Ordering::Relaxed) {
+            let _ = self.set_dns(false);
+        }
         // Ends the session's waiting reader, which is parked on an event and
         // would otherwise hold a thread from the blocking pool until the
         // process exits.

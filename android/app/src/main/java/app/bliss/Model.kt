@@ -14,6 +14,9 @@ import kotlin.concurrent.thread
 
 /** What the engine publishes (crates/android/src/protocol.rs, `Frame`). */
 data class Frame(
+    val doh: String = "{}",
+    val dnsStatus: String = "{}",
+    val dnsLine: String = "",
     val state: String = "off",
     val step: Int = 0,
     val error: String? = null,
@@ -167,6 +170,8 @@ fun applyPatch(prev: Frame, o: JSONObject): Frame {
     var f = prev
     for (key in o.keys()) {
         f = when (key) {
+            "doh" -> f.copy(doh = o.getJSONObject(key).toString())
+            "dns_status" -> f.copy(dnsStatus = o.getJSONObject(key).toString(), dnsLine = o.getJSONObject(key).optString("line"))
             "state" -> f.copy(state = o.optString(key, "off"))
             "step" -> f.copy(step = o.optInt(key))
             "error" -> f.copy(error = o.str(key))

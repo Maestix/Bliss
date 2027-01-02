@@ -134,7 +134,7 @@ impl FakeNames {
     pub fn answer(&self, packet: &[u8]) -> Option<Answer> {
         let query = Query::read(packet)?;
         Some(match query.qtype {
-            TYPE_A if is_local(&query.name) => Answer::Local(query),
+            TYPE_A if bliss_core::doh::is_local(&query.name) => Answer::Local(query),
             TYPE_A => {
                 let ip = self.address_for(&query.name);
                 Answer::Faked {
@@ -390,21 +390,6 @@ fn fnv1a(name: &str) -> u32 {
     name.bytes().fold(0x811c_9dc5, |hash, b| {
         (hash ^ u32::from(b)).wrapping_mul(0x0100_0193)
     })
-}
-
-/// A name only the local network knows.
-fn is_local(name: &str) -> bool {
-    !name.contains('.')
-        || [
-            ".local",
-            ".lan",
-            ".home.arpa",
-            ".localdomain",
-            ".internal",
-            ".home",
-        ]
-        .iter()
-        .any(|suffix| name.ends_with(suffix))
 }
 
 #[cfg(test)]

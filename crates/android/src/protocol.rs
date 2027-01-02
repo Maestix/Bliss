@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 /// Everything the screens draw, as of one moment.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Frame {
+    pub doh: bliss_proto::Doh,
+    pub dns_status: bliss_core::doh::Status,
     /// "off", "busy", "on" or "failed".
     pub state: &'static str,
     /// While busy: 0 the engine, 1 the stack, 2 the check through the server.
@@ -298,6 +300,11 @@ pub struct Toast {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum UiCommand {
+    SetDoh {
+        config: Box<bliss_proto::Doh>,
+    },
+    ProbeDns,
+    ClearDns,
     /// Sent first: whether this client draws numbers (the screens) or only
     /// needs the state (the service, which closes the TUN when the tunnel is
     /// off). Nothing ticks while no client draws.

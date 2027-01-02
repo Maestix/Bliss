@@ -11,6 +11,8 @@ const SOURCE: &str = concat!(
     "\n",
     include_str!("connection.rs"),
     "\n",
+    include_str!("dns.rs"),
+    "\n",
     include_str!("forms.rs"),
     "\n",
     include_str!("routing.rs"),

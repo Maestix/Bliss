@@ -38,6 +38,19 @@ fn check(code: u32) -> Result<(), String> {
 
 impl Block {
     pub fn install(engine: &Path) -> Result<Self, String> {
+        Self::install_policy(engine, None)
+    }
+
+    // Limit new outbound DNS connections to the Bliss adapter. Bliss
+    // itself still needs to reach a work VPN's private DNS by that VPN.
+    pub fn dns(luid: u64) -> Result<Self, String> {
+        Self::install_policy(
+            &std::env::current_exe().map_err(|e| e.to_string())?,
+            Some(luid),
+        )
+    }
+
+    fn install_policy(engine: &Path, mut dns_luid: Option<u64>) -> Result<Self, String> {
         let path = std::path::absolute(engine).map_err(|e| e.to_string())?;
         let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
         let mut guard = Self::default();
@@ -61,7 +74,7 @@ impl Block {
         let id = AppId(id);
         // Local SOCKS must still work. Only the engine may reach the
         // network to re-establish the tunnel and carry the recovery probe.
-        let mut conditions = [
+        let mut conditions = vec![
             FWPM_FILTER_CONDITION0 {
                 fieldKey: FWPM_CONDITION_ALE_APP_ID,
                 matchType: FWP_MATCH_NOT_EQUAL,
@@ -81,7 +94,28 @@ impl Block {
                 },
             },
         ];
-        let mut name: Vec<u16> = "Bliss Kill Switch".encode_utf16().chain([0]).collect();
+        let title = if let Some(luid) = dns_luid.as_mut() {
+            conditions.push(FWPM_FILTER_CONDITION0 {
+                fieldKey: FWPM_CONDITION_IP_REMOTE_PORT,
+                matchType: FWP_MATCH_EQUAL,
+                conditionValue: FWP_CONDITION_VALUE0 {
+                    r#type: FWP_UINT16,
+                    Anonymous: FWP_CONDITION_VALUE0_0 { uint16: 53 },
+                },
+            });
+            conditions.push(FWPM_FILTER_CONDITION0 {
+                fieldKey: FWPM_CONDITION_IP_LOCAL_INTERFACE,
+                matchType: FWP_MATCH_NOT_EQUAL,
+                conditionValue: FWP_CONDITION_VALUE0 {
+                    r#type: FWP_UINT64,
+                    Anonymous: FWP_CONDITION_VALUE0_0 { uint64: luid },
+                },
+            });
+            "Bliss DNS"
+        } else {
+            "Bliss Kill Switch"
+        };
+        let mut name: Vec<u16> = title.encode_utf16().chain([0]).collect();
         let display = FWPM_DISPLAY_DATA0 {
             name: PWSTR(name.as_mut_ptr()),
             ..Default::default()
@@ -103,6 +137,12 @@ impl Block {
                 FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4,
                 FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6,
             ] {
+                if dns_luid.is_some()
+                    && (layer == FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4
+                        || layer == FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6)
+                {
+                    continue;
+                }
                 let filter = FWPM_FILTER0 {
                     displayData: display,
                     layerKey: layer,

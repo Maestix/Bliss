@@ -230,6 +230,34 @@ async fn carried() {
     assert_eq!(&answer[..n], b"a question");
     assert_eq!(from, to, "the answer comes from where it was asked");
 
+    // The same tuple previously carried plaintext. Once protection is
+    // applied, neither UDP nor TCP may ever reach the echo outbound.
+    serving.configure_dns(&bliss_proto::Doh {
+        enabled: true,
+        blocked: "example".into(),
+        ..Default::default()
+    });
+    let q =
+        b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x03ads\x07example\x00\x00\x01\x00\x01";
+    let expected = bliss_core::doh::Question::parse(q).unwrap().error(q, 3);
+    tokio::time::timeout(wait, async {
+        let fresh = tokio::net::UdpSocket::bind("0.0.0.0:0").await.unwrap();
+        for socket in [&socket, &fresh] {
+            socket.send_to(q, to).await.unwrap();
+            let (n, from) = socket.recv_from(&mut answer).await.unwrap();
+            assert_eq!(from, to);
+            assert_eq!(&answer[..n], expected);
+        }
+        let mut tcp = tokio::net::TcpStream::connect(to).await.unwrap();
+        tcp.write_u16(q.len() as u16).await.unwrap();
+        tcp.write_all(q).await.unwrap();
+        let n = tcp.read_u16().await.unwrap() as usize;
+        tcp.read_exact(&mut answer[..n]).await.unwrap();
+        assert_eq!(&answer[..n], expected);
+    })
+    .await
+    .expect("TUN responds to protected DNS over UDP and TCP");
+
     drop(tun);
     // The stack lets the device go as its task ends.
     tokio::time::sleep(Duration::from_millis(500)).await;

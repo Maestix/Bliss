@@ -170,6 +170,16 @@ pub struct Tun {
 #[cfg(any(windows, target_os = "linux"))]
 impl Tun {
     #[cfg(windows)]
+    pub fn dns_luid(&self) -> u64 {
+        self._device.interface().0
+    }
+
+    #[cfg(windows)]
+    pub fn set_dns(&self, enabled: bool) -> io::Result<()> {
+        self._device.set_dns(enabled)
+    }
+
+    #[cfg(windows)]
     pub fn stopped(&self) -> bool {
         self.carrying.is_finished()
     }

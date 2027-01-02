@@ -9,17 +9,13 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use tokio::io::{AsyncRead, AsyncWrite};
+
 use tokio::net::TcpStream;
 
 use crate::socks5::{self, SocksError};
 use crate::target::Target;
 
-/// Anything that can carry a tunnelled connection.
-pub trait AsyncStream: AsyncRead + AsyncWrite + Unpin + Send {}
-impl<T: AsyncRead + AsyncWrite + Unpin + Send> AsyncStream for T {}
-
-pub type BoxedStream = Box<dyn AsyncStream>;
+pub type BoxedStream = bliss_dns::Connection;
 
 /// What the UI should say about the engine in use.
 #[derive(Debug, Clone)]
@@ -48,6 +44,9 @@ pub type BoxedDatagram = Box<dyn Datagram>;
 
 #[async_trait]
 pub trait Outbound: Send + Sync {
+    fn vpn_dns(&self) -> Option<SocketAddr> {
+        None
+    }
     async fn connect_tcp(&self, target: &Target) -> std::io::Result<BoxedStream>;
     /// A channel for datagrams to `target`.
     ///

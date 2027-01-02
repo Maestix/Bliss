@@ -220,6 +220,10 @@ struct Compiled {
 }
 
 impl Compiled {
+    fn matches_name(&self, host: &str) -> bool {
+        self.domains.iter().any(|p| p.matches(host)) || self.sites.iter().any(|s| s.matches(host))
+    }
+
     fn matches(
         &self,
         host: &str,
@@ -235,10 +239,7 @@ impl Compiled {
         if self.network_alone {
             return true;
         }
-        if self.domains.iter().any(|p| p.matches(host)) {
-            return true;
-        }
-        if self.sites.iter().any(|s| s.matches(host)) {
+        if self.matches_name(host) {
             return true;
         }
         if let Some(ip) = ip {
@@ -571,6 +572,30 @@ impl Router {
         false
     }
 
+    /// A DNS packet has no destination service port or application identity.
+    /// For each possible transport, keep first-match order and use work DNS
+    /// if a port or application rule could select the VPN before a definite
+    /// domain decision. Address rules apply once an address is known.
+    pub(crate) fn uses_vpn_dns(&self, name: &str) -> bool {
+        let host = normalise(name);
+        [false, true].into_iter().any(|udp| {
+            for rule in &self.rules {
+                if rule.udp_only.is_some_and(|only| only != udp) {
+                    continue;
+                }
+                if rule.network_alone || rule.matches_name(&host) {
+                    return rule.route == Route::Vpn;
+                }
+                if rule.route == Route::Vpn
+                    && (!rule.ports.is_empty() || !rule.processes.is_empty())
+                {
+                    return true;
+                }
+            }
+            self.fallback == Route::Vpn
+        })
+    }
+
     /// Whether any rule decides by a site's name: a domain or a geosite
     /// category. Without one, a TUN has no reason to read names out of
     /// connections (`Carrying::sniff` in bliss-tun).
@@ -887,6 +912,30 @@ mod tests {
         // An address is its own answer.
         assert!(!r.wants_address(&Target::Socket("10.1.2.3:80".parse().unwrap()), None, false));
         assert!(r.has_address_rules());
+    }
+
+    #[test]
+    fn vpn_dns_obeys_earlier_domain_decisions_and_transport_limits() {
+        let named = Rule {
+            domain: vec!["public.example".into()],
+            action: Action::Proxy,
+            ..Rule::default()
+        };
+        let work = Rule {
+            port: vec!["8443".into()],
+            action: Action::Vpn,
+            ..Rule::default()
+        };
+        let table = router(vec![named.clone(), work.clone()], Action::Direct);
+        assert!(!table.uses_vpn_dns("www.public.example."));
+        assert!(table.uses_vpn_dns("office.example"));
+        let tcp_only = Rule {
+            network: vec!["tcp".into()],
+            ..named
+        };
+        assert!(router(vec![tcp_only, work], Action::Direct).uses_vpn_dns("public.example"));
+        assert!(router(vec![], Action::Vpn).uses_vpn_dns("office.example"));
+        assert!(!router(vec![], Action::Proxy).uses_vpn_dns("office.example"));
     }
 
     fn router(rules: Vec<Rule>, fallback: Action) -> Router {

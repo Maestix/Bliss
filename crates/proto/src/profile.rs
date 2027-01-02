@@ -16,6 +16,8 @@ use crate::server::{ServerConfig, ServerEntry};
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
+    #[serde(default, skip_serializing_if = "crate::Doh::is_default")]
+    pub doh: crate::Doh,
     #[serde(default)]
     pub engine: Engine,
     #[serde(default)]

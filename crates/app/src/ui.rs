@@ -54,6 +54,7 @@ use bliss_proto::{Action, ProxyMode};
 mod achievements;
 mod components;
 mod connection;
+mod dns;
 mod forms;
 mod routing;
 mod servers;
@@ -1397,6 +1398,7 @@ enum Screen {
     Traffic,
     Subscriptions,
     Routing,
+    Dns,
     Achievements,
     Settings,
 }
@@ -1409,6 +1411,7 @@ impl Screen {
             Self::Traffic => "traffic",
             Self::Subscriptions => "subscriptions",
             Self::Routing => "routing",
+            Self::Dns => "dns",
             Self::Achievements => "achievements",
             Self::Settings => "settings",
         }
@@ -1626,6 +1629,11 @@ fn App() -> Element {
                         Screen::Routing => rsx! {
                             div { key: "{key}", class: "screen", style: SCREEN,
                                 Routing { frame: frame.clone() }
+                            }
+                        },
+                        Screen::Dns => rsx! {
+                            div { key: "{key}", class: "screen", style: SCREEN,
+                                dns::DnsScreen { frame: frame.clone() }
                             }
                         },
                         Screen::Achievements => rsx! {
@@ -1860,6 +1868,15 @@ fn Sidebar(screen: Signal<Screen>, frame: Frame) -> Element {
                 onclick: move |_| screen.set(Screen::Routing),
                 icon: rsx! {
                     crate::icons::Split { size: 18, color: nav_tint(here == Screen::Routing, true) }
+                },
+            }
+            NavItem {
+                label: "Защита DNS",
+                active: here == Screen::Dns,
+                enabled: true,
+                onclick: move |_| screen.set(Screen::Dns),
+                icon: rsx! {
+                    crate::icons::Shield { size: 18, color: nav_tint(here == Screen::Dns, true) }
                 },
             }
             NavItem {

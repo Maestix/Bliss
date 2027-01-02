@@ -3,6 +3,8 @@
 //! Everything here is pure data: parsing, validation and round-tripping of
 //! server share links and of our own TOML profile. No I/O, no sockets.
 
+mod doh;
+pub use doh::Doh;
 mod encryption;
 mod error;
 mod form;

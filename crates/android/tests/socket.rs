@@ -72,6 +72,15 @@ fn the_screens_drive_the_engine_over_its_socket() {
     send(r#"{"cmd":"hello","full":true}"#);
     let first = wait_for(&mut frames, "the first frame", |f| f["state"] == "off");
     assert_eq!(first["rules"][0]["name"], "Локальная сеть");
+    assert_eq!(first["doh"]["enabled"], false);
+    send(r#"{"cmd":"set_doh","config":{"enabled":true,"provider":"quad9"}}"#);
+    let dns = wait_for(&mut frames, "DoH preferences", |f| {
+        f["doh"]["enabled"] == true
+    });
+    assert_eq!(dns["doh"]["provider"], "quad9");
+    assert_eq!(dns["doh"]["proxy"], true);
+    assert_eq!(dns["doh"]["log"], false);
+    assert_eq!(dns["dns_status"]["line"], "");
 
     let link = "vless://11111111-2222-3333-4444-555555555555@203.0.113.7:443?security=reality&sni=www.example.net&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&fp=chrome&type=tcp#Test";
     send(&serde_json::json!({"cmd": "import", "text": link, "attempt": 42}).to_string());

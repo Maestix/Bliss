@@ -52,6 +52,8 @@ import kotlinx.coroutines.delay
 
 enum class Tab(val label: String) { Home("Главная"), Servers("Серверы"), Rules("Правила"), Achievements("Ачивки"), Settings("Настройки") }
 
+private enum class Detail { Traffic, Dns }
+
 /** Sheets over the tabs: one at a time. */
 sealed interface Sheet {
     data class Favorite(val key: String) : Sheet
@@ -207,13 +209,13 @@ fun App(
 ) {
     val c = remember(send) { Commands(send) }
     var tab by remember { mutableStateOf(Tab.Home) }
-    var traffic by remember { mutableStateOf(false) }
+    var detail by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Detail?>(null) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
 
     LaunchedEffect(pending) {
         if (pending != null) {
             sheet = pending
-            traffic = false
+            detail = null
             consumePending()
         }
     }
@@ -225,26 +227,30 @@ fun App(
         else if (!connect(false)) sheet = Sheet.Permission
     }
 
-    BackHandler(enabled = sheet != null || traffic || tab != Tab.Home) {
+    BackHandler(enabled = sheet != null || detail != null || tab != Tab.Home) {
         when {
             sheet == Sheet.Scan -> sheet = Sheet.Add()
             sheet != null -> sheet = null
-            traffic -> traffic = false
+            detail != null -> detail = null
             else -> tab = Tab.Home
         }
     }
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
-        if (traffic) {
-            Traffic(frame, c = c, back = { traffic = false })
+        if (detail == Detail.Traffic) {
+            Traffic(frame, c = c, back = { detail = null })
+        } else if (detail == Detail.Dns) {
+            DnsScreen(frame, c = c, back = { detail = null })
         } else {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
                     AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") { t ->
                         when (t) {
-                            Tab.Home -> Home(frame, heart = heart, openServer = { sheet = Sheet.Server },
-                                openTraffic = { traffic = true }, c = c, add = { sheet = Sheet.Add() },
-                                openUpdate = { tab = Tab.Settings })
+                            Tab.Home -> savedTabs.SaveableStateProvider("home") {
+                                Home(frame, heart = heart, openServer = { sheet = Sheet.Server },
+                                    openTraffic = { detail = Detail.Traffic }, c = c, add = { sheet = Sheet.Add() },
+                                    openDns = { detail = Detail.Dns }, openUpdate = { tab = Tab.Settings })
+                            }
                             Tab.Servers -> savedTabs.SaveableStateProvider("servers") {
                                 Servers(frame, c = c, add = { sheet = Sheet.Add() },
                                     menu = { sheet = Sheet.ServerMenu(it) }, group = { sheet = Sheet.Group(it) })
@@ -254,7 +260,7 @@ fun App(
                                 Achievements(frame)
                             }
                             Tab.Settings -> savedTabs.SaveableStateProvider("settings") {
-                                Settings(frame, c = c, openTraffic = { traffic = true },
+                                Settings(frame, c = c, openTraffic = { detail = Detail.Traffic },
                                     openNetwork = { id, name -> sheet = Sheet.Network(id, name) })
                             }
                         }

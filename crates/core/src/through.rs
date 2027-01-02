@@ -85,6 +85,9 @@ impl Through {
 
 #[async_trait]
 impl Outbound for Through {
+    fn vpn_dns(&self) -> Option<SocketAddr> {
+        self.resolver.first()
+    }
     async fn connect_tcp(&self, target: &Target) -> io::Result<BoxedStream> {
         let attempt = async {
             let mut last = None;
